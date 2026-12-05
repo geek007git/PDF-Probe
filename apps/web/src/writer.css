@@ -1,0 +1,41 @@
+.writer { padding-block: 36px; }
+.writer h1 { font-size: clamp(2.1rem, 5vw, 3.6rem); margin-bottom: 9px; }
+.writer-heading, .writer-top, .writer-footer, .writer-recover {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;
+}
+.writer-heading p, .writer-footer, .writer-status { color: var(--muted); }
+.writer-actions, .writer-export, .writer-toolbar { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
+.writer-container { margin-top: 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--paper); }
+.writer-top, .writer-toolbar, .writer-footer { padding: 12px 14px; }
+.writer-toolbar, .writer-top { border-bottom: 1px solid var(--line); }
+.writer-top label, .writer-footer label { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.writer-top input, .writer select {
+  color: var(--ink); background: var(--bg); border: 1px solid var(--line);
+  border-radius: 8px; padding: 8px; min-height: 40px; max-width: 100%;
+}
+.writer-toolbar [aria-pressed="true"] { background: var(--surface); border-color: var(--accent); color: var(--accent-ink); }
+.writer-canvas { background: var(--surface); padding: clamp(8px, 3vw, 32px); }
+.writer-sheet {
+  max-width: 790px; min-height: 55vh; margin-inline: auto; background: #fff; color: #172035;
+  padding: clamp(16px, 6vw, 62px); line-height: 1.6; overflow-wrap: anywhere; caret-color: #172035;
+  border-radius: 3px; box-shadow: var(--shadow); font-family: Georgia, serif;
+}
+.writer-sheet:empty::before { content: 'Start writing here…'; color: #647089; pointer-events: none; }
+.writer-sheet :is(p, h1, h2, h3, blockquote, table) { margin-block: .65em; }
+.writer-sheet h1 { font-size: 2em; letter-spacing: -.03em; line-height: 1.1; }
+.writer-sheet h2 { font-size: 1.5em; line-height: 1.15; }
+.writer-sheet h3 { font-size: 1.2em; }
+.writer-sheet table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.writer-sheet :is(td, th) { border: 1px solid #aab4cb; padding-inline: 8px; vertical-align: top; }
+.writer-footer { font-size: .9rem; border-top: 1px solid var(--line); align-items: baseline; }
+.writer-status:not(:empty), .writer-recover { margin-top: 12px; }
+.writer-recover { justify-content: start; background: var(--surface); border-radius: 9px; padding: 10px 12px; }
+@media print {
+  @page { size: A4; margin: 18mm; }
+  body:has(.writer) { color: black; background: white; }
+  body:has(.writer) :is(.site-header, .privacy, .footer, .skip, .writer-heading, .writer-recover, .writer-top, .writer-toolbar, .writer-footer, .writer-status, .writer > p) { display: none; }
+  body:has(.writer) :is(.writer, .writer-container, .writer-canvas, .writer-sheet) { width: auto; max-width: none; min-height: 0; margin: 0; padding: 0; box-shadow: none; border: 0; background: white; }
+  .writer-sheet:empty::before { content: none; }
+  .writer-sheet :is(h1, h2, h3) { break-after: avoid; }
+  .writer-sheet tr { break-inside: avoid; }
+}

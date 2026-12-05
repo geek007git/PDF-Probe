@@ -1,0 +1,19 @@
+# Testing and performance
+
+Generate synthetic fixtures with unique page text, varying dimensions, rotations and media sizes. Assert page count, geometry, text and transformed order. Use independent rendering to test meaningful operation output. Extend the corpus with public-domain or explicitly licensed multilingual, scanned, archival, signed, encrypted, malformed and interactive files.
+
+Exercise real file selection, progress, cancellation, errors, download, mobile interactions and offline reload with Playwright. Run Chromium, Firefox and WebKit. Record actual Chrome, Edge, Firefox, Safari, Android Chrome and iOS Safari versions before public release. Automating WebKit on desktop does not cover iOS device behavior.
+
+Measure cold and warm asset transfer, elapsed processing time and failure behavior for large scanned, image-heavy and many-page documents. Run repeatable scenarios on low-end phones and 4/8/16 GB laptops, with throttled network and first-use cache misses. Use one worker job per tab, sequential page/image decoding, lazy engine imports and single-page preview. Log benchmark measurements using synthetic data only. Keep device-level claims pending until measured.
+
+## Initial measurements
+
+Run `node --experimental-strip-types benchmarks/merge.mjs`. A Windows Node.js 22.23.2 run measured the processing pipeline with two synthetic text-and-shape PDFs, one warmup and five trials per size.
+
+| Total pages | Input bytes | Median | Range |
+| --- | ---: | ---: | ---: |
+| 50 | 23,219 | 93 ms | 77–98 ms |
+| 200 | 90,773 | 391 ms | 382–430 ms |
+| 500 | 226,225 | 1,025 ms | 1,006–1,048 ms |
+
+These timings cover the engine in Node.js and include output verification. Browser and device benchmarks are pending. The Vite build reported 89.94 kB gzip for initial JavaScript and 3.65 kB gzip for CSS. PDF mutation and render assets load separately.

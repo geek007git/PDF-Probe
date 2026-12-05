@@ -1,0 +1,88 @@
+import { z } from 'zod'
+
+export const categories = ['Organise PDF', 'Optimise PDF', 'Convert to PDF', 'Convert from PDF', 'Edit PDF', 'PDF Security'] as const
+type Category = typeof categories[number]
+export type Format = 'pdf' | 'jpg' | 'png' | 'txt' | 'zip' | 'docx'
+export const mime: Record<Format, string> = {
+  pdf: 'application/pdf', jpg: 'image/jpeg', png: 'image/png', txt: 'text/plain', zip: 'application/zip',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+}
+const params = {
+  empty: z.object({}).strict(),
+  pages: z.object({ pages: z.string().trim().min(1, 'Enter one or more page numbers.') }).strict(),
+  split: z.object({ ranges: z.string().trim().default('') }).strict(),
+  blank: z.object({
+    after: z.coerce.number().int().nonnegative(),
+    count: z.coerce.number().int().min(1).max(1000, 'Insert at most 1,000 blank pages per pass.'),
+  }).strict(),
+  insert: z.object({
+    after: z.coerce.number().int().nonnegative(),
+    pages: z.string().trim().default(''),
+  }).strict(),
+  rotation: z.object({ angle: z.coerce.number().pipe(z.union([z.literal(90), z.literal(180), z.literal(270)])) }).strict(),
+  crop: z.object({ margin: z.coerce.number().finite().positive('Enter a margin greater than zero.') }).strict(),
+  watermark: z.object({ text: z.string().trim().min(1, 'Enter watermark text.').max(120) }).strict(),
+}
+
+const position = {
+  page: z.number().int().positive(), x: z.number().min(0).max(1), y: z.number().min(0).max(1),
+  color: z.string().regex(/^#[a-f\d]{6}$/i),
+}
+export const pdfMark = z.discriminatedUnion('kind', [
+  z.object({ ...position, kind: z.literal('text'), text: z.string().trim().min(1).max(240), size: z.number().min(6).max(96) }),
+  z.object({ ...position, kind: z.literal('signature'), text: z.string().trim().min(1).max(120), size: z.number().min(6).max(96) }),
+  z.object({ ...position, kind: z.literal('rectangle'), width: z.number().gt(0).max(1), height: z.number().gt(0).max(1) }),
+  z.object({ ...position, kind: z.literal('highlight'), width: z.number().gt(0).max(1), height: z.number().gt(0).max(1) }),
+])
+export type PdfMark = z.infer<typeof pdfMark>
+
+function tool(name: string, description: string, category: Category, schema = params.empty as z.ZodType, input: Format = 'pdf', output: Format = 'pdf', minFiles = 1, multiple = false, maxFiles = multiple ? Infinity : 1) {
+  return {
+    name, description, category, schema, input, output, minFiles, multiple, maxFiles,
+    engine: input === 'pdf' && (output === 'jpg' || output === 'png' || output === 'txt' || output === 'docx') ? 'pdfjs' : 'pdf-lib',
+    browser: 'Modern browser with module workers. Image export also requires OffscreenCanvas.',
+    resources: 'Input and output buffered in memory. One job at a time.',
+    progress: 'Completed files, pages or processing stages.',
+    cancellation: 'Terminate worker.',
+    errors: 'Typed input, unsupported, resource or processing error.',
+    verification: 'Reopen PDF and count pages. Validate image signatures, text encoding and ZIP contents.',
+  } as const
+}
+
+export const registry = {
+  'merge-pdf': tool('Merge PDF', 'Combine multiple PDFs into one file, in the order you choose.', 'Organise PDF', params.empty, 'pdf', 'pdf', 2, true),
+  'split-pdf': tool('Split PDF', 'Split a PDF into single pages or custom page groups in a ZIP download.', 'Organise PDF', params.split, 'pdf', 'zip'),
+  'remove-pages': tool('Remove pages', 'Remove selected pages and download a fresh copy.', 'Organise PDF', params.pages),
+  'extract-pages': tool('Extract pages', 'Save selected pages as a new PDF.', 'Organise PDF', params.pages),
+  'organise-pdf': tool('Organise PDF', 'Rearrange, duplicate or remove pages in a new PDF.', 'Organise PDF', params.pages),
+  'reverse-pages': tool('Reverse pages', 'Flip the order of all pages in a PDF.', 'Organise PDF'),
+  'duplicate-pages': tool('Duplicate pages', 'Insert a copy immediately after each selected page.', 'Organise PDF', params.pages),
+  'insert-blank-pages': tool('Insert blank pages', 'Add blank pages at a chosen position in a PDF.', 'Organise PDF', params.blank),
+  'insert-pdf-pages': tool('Insert PDF pages', 'Insert all or selected pages from a second PDF.', 'Organise PDF', params.insert, 'pdf', 'pdf', 2, true, 2),
+  'compress-pdf': tool('Compress PDF', 'Try lossless structural compression and see the actual size difference.', 'Optimise PDF'),
+  'jpg-to-pdf': tool('JPG to PDF', 'Place each JPEG on its own page, with the original image proportions.', 'Convert to PDF', params.empty, 'jpg', 'pdf', 1, true),
+  'png-to-pdf': tool('PNG to PDF', 'Combine PNG images into a PDF with one image per page.', 'Convert to PDF', params.empty, 'png', 'pdf', 1, true),
+  'pdf-to-jpg': tool('PDF to JPG', 'Render every PDF page as a JPEG and download the images in a ZIP.', 'Convert from PDF', params.empty, 'pdf', 'jpg'),
+  'pdf-to-png': tool('PDF to PNG', 'Render every PDF page as a PNG and download the images in a ZIP.', 'Convert from PDF', params.empty, 'pdf', 'png'),
+  'pdf-to-txt': tool('PDF to TXT', 'Extract selectable text from a PDF into a plain text file.', 'Convert from PDF', params.empty, 'pdf', 'txt'),
+  'pdf-to-word': tool('PDF to Word', 'Create a Word file that keeps the PDF’s page appearance, or extract editable text.', 'Convert from PDF', z.object({
+    mode: z.enum(['layout', 'editable']).default('layout'),
+    dpi: z.coerce.number().pipe(z.union([z.literal(96), z.literal(144), z.literal(216)])).default(144),
+  }).strict(), 'pdf', 'docx'),
+  'extract-metadata': tool('Extract metadata', 'Download a report of PDF metadata and document security indicators.', 'Convert from PDF', params.empty, 'pdf', 'txt'),
+  'extract-hyperlinks': tool('Extract hyperlinks', 'List the external link annotations and their page numbers in a PDF.', 'Convert from PDF', params.empty, 'pdf', 'txt'),
+  'compare-pdf': tool('Compare PDF', 'Compare selectable text and page appearance with a report tied to both files.', 'PDF Security', z.object({
+    includeText: z.boolean().default(false), visuals: z.boolean().default(false),
+  }).strict(), 'pdf', 'txt', 2, true, 2),
+  'rotate-pdf': tool('Rotate PDF', 'Turn every page clockwise by the angle you choose.', 'Edit PDF', params.rotation),
+  'crop-pdf': tool('Crop PDF', 'Trim the visible margins of every page by the same amount.', 'Edit PDF', params.crop),
+  'add-page-numbers': tool('Add page numbers', 'Place consecutive page numbers in the visible footer.', 'Edit PDF'),
+  'add-watermark': tool('Add watermark', 'Place your own translucent text stamp on every page.', 'Edit PDF', params.watermark),
+  'edit-pdf': tool('Edit PDF', 'Place text, shapes and a typed electronic signature on a PDF.', 'Edit PDF', z.object({ marks: z.array(pdfMark).min(1) }).strict()),
+} satisfies Record<string, ReturnType<typeof tool>>
+
+export type OperationId = keyof typeof registry
+export function isOperation(value: string): value is OperationId {
+  return Object.hasOwn(registry, value)
+}
+export const operationIds = Object.keys(registry) as OperationId[]

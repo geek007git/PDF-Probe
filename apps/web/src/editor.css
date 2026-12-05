@@ -1,0 +1,19 @@
+.editor-upload { margin-block: 15px; }
+.editor-upload .drop-zone { padding-block: 14px; }
+.editor-workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(270px, 340px); gap: 14px; margin-top: 16px; align-items: start; }
+.editor-document, .editor-controls { background: var(--paper); border: 1px solid var(--line); border-radius: 13px; padding: 14px; }
+.editor-controls h2 { font-size: 1.4rem; }
+.editor-controls fieldset { display: grid; gap: 9px; margin: 12px 0; padding: 0; border: 0; min-width: 0; }
+.editor-controls label { display: grid; gap: 4px; font-size: .9rem; font-weight: 650; min-width: 0; }
+.editor-controls input:not([type="checkbox"]), .editor-controls select { width: 100%; min-height: 40px; padding: 6px 8px; border-radius: 7px; background: var(--bg); color: var(--ink); border: 1px solid var(--line); }
+.editor-controls input[type="color"] { max-width: 54px; }
+.editor-controls .editor-check { display: flex; align-items: baseline; gap: 7px; }
+.editor-coordinates { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.editor-history { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; margin-top: 9px; }
+.editor-marks { padding-left: 23px; margin-block: 9px; }
+.editor-marks li { margin-block: 5px; overflow-wrap: anywhere; }
+.editor-marks li .icon-button { margin-left: 5px; }
+.edit-page-preview { position: relative; width: max-content; margin-inline: auto; }
+.edit-page-preview canvas { cursor: crosshair; }
+.edit-page-marks { position: absolute; inset: 0; pointer-events: none; width: 100%; height: 100%; }
+@media (max-width: 780px) { .editor-workspace { grid-template-columns: 1fr; } }

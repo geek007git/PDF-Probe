@@ -1,0 +1,190 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { PDFDocument, PDFName, PDFRawStream, decodePDFRawStream } from '@cantoo/pdf-lib'
+import { unzipSync } from 'fflate'
+import { execute } from '../../packages/worker-runtime/execute.ts'
+import { pageIndices } from '../../packages/pdf-engine/input.ts'
+import { compareText } from '../../packages/pdf-engine/compare.ts'
+import { changedPixels } from '../../packages/pdf-engine/visual-diff.ts'
+import { specimen, interactivePdf, streamHeavyPdf, png } from '../fixtures.mjs'
+
+const asBlob = (bytes: Uint8Array) => new Blob([new Uint8Array(bytes)])
+const input = await specimen(['Alpha', 'Beta', 'Gamma'], { decorated: true })
+const other = await specimen(['Delta'])
+const source = asBlob(input)
+
+test('comparison reports changed, added, matching and unassessed pages without exposing text by default', () => {
+  const original = { pages: ['Mañana', 'Before text', '', 'Different spacing'], sha256: 'original-hash' }
+  const revised = { pages: ['Man\u0303ana', 'After text', '', 'Different\n  spacing', 'Extra page'], sha256: 'revised-hash' }
+  const compared = compareText(original, revised)
+  assert.deepEqual(compared.count, { changed: 1, added: 1, removed: 0, matching: 2, unassessed: 1 })
+  assert.match(compared.report, /Page 3  No selectable text in either PDF/)
+  assert.doesNotMatch(compared.report, /Before text|After text|Extra page/)
+  const reversed = compareText(revised, original, true)
+  assert.equal(reversed.count.removed, 1)
+  assert.match(reversed.report, /Original  "After text"/)
+  assert.match(reversed.report, /Revised   "Before text"/)
+})
+
+test('comparison validates the file count before dispatching a PDF.js job', async () => {
+  for (const files of [[source], [source, source, source]]) {
+    await assert.rejects(execute({ id: 'compare-pdf', files, options: {} }), /exactly 2/)
+  }
+})
+
+test('visual comparison counts changed pixels once across their channels', () => {
+  const a = new Uint8ClampedArray([255, 255, 255, 255, 64, 64, 64, 255, 0, 0, 0, 255])
+  const b = new Uint8ClampedArray([0, 0, 255, 255, 64, 64, 64, 255, 0, 0, 0, 255])
+  assert.equal(changedPixels(a, a), 0)
+  assert.equal(changedPixels(a, b), 1)
+  assert.throws(() => changedPixels(a, b.subarray(4)), /grids do not match/)
+})
+
+async function descriptions(bytes: Uint8Array) {
+  const pdf = await PDFDocument.load(bytes)
+  return pdf.getPages().map(page => {
+    const streams = page.node.Contents()
+    assert.ok(streams && 'asArray' in streams)
+    const parts = streams.asArray().map(ref => {
+      const stream = pdf.context.lookup(ref, PDFRawStream)
+      return new TextDecoder().decode(decodePDFRawStream(stream).decode())
+    })
+    return { size: page.getSize(), rotation: page.getRotation().angle, crop: page.getCropBox(), content: parts.join('\n') }
+  })
+}
+
+test('merge preserves order, page geometry, rotation and content streams', async () => {
+  const status: string[] = []
+  const result = await execute({ id: 'merge-pdf', files: [source, asBlob(other)], options: {} }, stage => status.push(stage))
+  assert.deepEqual(await descriptions(result.file.bytes), [...await descriptions(input), ...await descriptions(other)])
+  assert.equal(result.detail, '4 pages merged')
+  assert.ok(status.includes('Checking output'))
+  assert.deepEqual(new Uint8Array(await source.arrayBuffer()), input)
+})
+
+test('split produces one independently valid PDF per input page', async () => {
+  const result = await execute({ id: 'split-pdf', files: [source], options: {} })
+  const contents = unzipSync(result.file.bytes)
+  const pages = await descriptions(input)
+  assert.equal(Object.keys(contents).length, pages.length)
+  for (const [index, page] of pages.entries()) {
+    assert.deepEqual(await descriptions(contents[`page-${index + 1}.pdf`]), [page])
+  }
+})
+
+test('split groups preserve the selected ranges and order in each file', async () => {
+  const result = await execute({ id: 'split-pdf', files: [source], options: { ranges: '2-3\r\n1, 3' } })
+  const contents = unzipSync(result.file.bytes)
+  const pages = await descriptions(input)
+  assert.deepEqual(Object.keys(contents), ['part-1.pdf', 'part-2.pdf'])
+  assert.deepEqual(await descriptions(contents['part-1.pdf']), [pages[1], pages[2]])
+  assert.deepEqual(await descriptions(contents['part-2.pdf']), [pages[0], pages[2]])
+  await assert.rejects(execute({ id: 'split-pdf', files: [source], options: { ranges: '1-4' } }), /between 1 and 3/)
+})
+
+test('inserting blank pages uses the reference page geometry and retains original order', async () => {
+  const result = await execute({ id: 'insert-blank-pages', files: [source], options: { after: '2', count: '2' } })
+  const pdf = await PDFDocument.load(result.file.bytes)
+  assert.equal(pdf.getPageCount(), 5)
+  const pages = await descriptions(input)
+  for (const blank of [pdf.getPage(2), pdf.getPage(3)]) {
+    assert.deepEqual(blank.getSize(), { width: pages[1].crop.width, height: pages[1].crop.height })
+    assert.equal(blank.getRotation().angle, 90)
+    assert.equal(blank.node.Contents(), undefined)
+  }
+  assert.deepEqual(pdf.getPages().map(page => page.getRotation().angle), [0, 90, 90, 90, 0])
+  await assert.rejects(execute({ id: 'insert-blank-pages', files: [source], options: { after: '9', count: '1' } }), /between 0 and 3/)
+})
+
+test('inserting PDF pages preserves mixed dimensions and the selected source order', async () => {
+  const result = await execute({ id: 'insert-pdf-pages', files: [asBlob(other), source], options: { after: '0', pages: '3, 2' } })
+  const first = await descriptions(input)
+  const second = await descriptions(other)
+  assert.deepEqual(await descriptions(result.file.bytes), [first[2], first[1], second[0]])
+})
+
+const orderTests = [
+  ['extract-pages', { pages: '3, 1' }, [2, 0]],
+  ['remove-pages', { pages: '2' }, [0, 2]],
+  ['organise-pdf', { pages: '2, 3, 1' }, [1, 2, 0]],
+  ['duplicate-pages', { pages: '2' }, [0, 1, 1, 2]],
+  ['reverse-pages', {}, [2, 1, 0]],
+] as const
+for (const [id, options, order] of orderTests) {
+  test(id + ' preserves selected page content and geometry', async () => {
+    const result = await execute({ id, files: [source], options })
+    const pages = await descriptions(input)
+    assert.deepEqual(await descriptions(result.file.bytes), order.map(i => pages[i]))
+  })
+}
+
+test('rotate changes geometry only through page rotation', async () => {
+  const result = await execute({ id: 'rotate-pdf', files: [source], options: { angle: '270' } })
+  const expected = (await descriptions(input)).map(page => ({ ...page, rotation: (page.rotation + 270) % 360 }))
+  assert.deepEqual(await descriptions(result.file.bytes), expected)
+})
+
+test('crop respects nonzero crop-box origins and preserves content', async () => {
+  const result = await execute({ id: 'crop-pdf', files: [source], options: { margin: '11' } })
+  const expected = (await descriptions(input)).map(page => ({ ...page, crop: {
+    x: page.crop.x + 11, y: page.crop.y + 11, width: page.crop.width - 22, height: page.crop.height - 22,
+  } }))
+  assert.deepEqual(await descriptions(result.file.bytes), expected)
+  await assert.rejects(execute({ id: 'crop-pdf', files: [source], options: { margin: '200' } }), /too large/)
+})
+
+for (const [id, options, hex] of [['add-page-numbers', {}, '31'], ['add-watermark', { text: 'Draft' }, '4472616674']] as const) {
+  test(id + ' adds visible text operators and retains original content', async () => {
+    const before = await descriptions(input)
+    const result = await execute({ id, files: [source], options })
+    const pages = await descriptions(result.file.bytes)
+    for (const [i, page] of pages.entries()) {
+      assert.ok(page.content.includes(before[i].content))
+      assert.equal(page.rotation, before[i].rotation)
+    }
+    assert.match(pages[0].content, new RegExp('<' + hex + '> Tj', 'i'))
+  })
+}
+
+test('compression measures actual sizes and never returns a larger file', async () => {
+  const original = await streamHeavyPdf()
+  const result = await execute({ id: 'compress-pdf', files: [asBlob(original)], options: {} })
+  assert.deepEqual(result.compression, { input: original.length, output: result.file.bytes.length })
+  assert.ok(result.file.bytes.length < original.length)
+  const pdf = await PDFDocument.load(result.file.bytes)
+  assert.equal(pdf.getPageCount(), 30)
+  assert.equal(pdf.getPage(12).node.get(PDFName.of('ProbeFixture'))?.toString(), '12')
+})
+
+test('PDF Editor writes text and shapes only to selected pages', async () => {
+  const marks = [
+    { kind: 'text', page: 1, text: 'Editor check', size: 20, x: 0.25, y: 0.1, color: '#172b55' },
+    { kind: 'highlight', page: 2, width: 0.3, height: 0.1, x: 0.4, y: 0.5, color: '#f9d423' },
+  ]
+  const { file } = await execute({ id: 'edit-pdf', files: [source], options: { marks } })
+  const actual = await descriptions(file.bytes)
+  const before = await descriptions(input)
+  assert.ok(actual[0].content.includes(before[0].content))
+  assert.match(actual[0].content, /456469746F7220636865636B/i)
+  assert.ok(actual[1].content.includes(before[1].content))
+  assert.notEqual(actual[1].content, before[1].content)
+  assert.equal(actual[1].rotation, 90)
+  assert.deepEqual(actual[2], before[2])
+  await assert.rejects(execute({ id: 'edit-pdf', files: [source], options: { marks: [{ ...marks[0], x: 0.99 }] } }), /past the page/)
+})
+
+test('PNG import writes a PDF with image paints and native page dimensions', async () => {
+  const result = await execute({ id: 'png-to-pdf', files: [asBlob(png), asBlob(png)], options: {} })
+  const pages = await descriptions(result.file.bytes)
+  assert.deepEqual(pages.map(page => page.size), [{ width: 1, height: 1 }, { width: 1, height: 1 }])
+  assert.ok(pages.every(page => / Do\b/.test(page.content)))
+})
+
+test('rejects forged, malformed and interactive PDFs and prevents empty page output', async () => {
+  await assert.rejects(execute({ id: 'merge-pdf', files: [source, new Blob(['hello'])], options: {} }), /valid PDF/)
+  await assert.rejects(execute({ id: 'rotate-pdf', files: [new Blob(['%PDF-1.7\nno body'])], options: { angle: '90' } }), /no pages|could not be read/)
+  await assert.rejects(execute({ id: 'merge-pdf', files: [source, asBlob(await interactivePdf())], options: {} }), /interactive PDFs/)
+  await assert.rejects(execute({ id: 'remove-pages', files: [source], options: { pages: '1-3' } }), /at least one/)
+  assert.deepEqual(pageIndices('3, 1-2, 3', 3), [2, 0, 1, 2])
+  for (const pages of ['0', '3-1', '1,,3', '1-1000000']) assert.throws(() => pageIndices(pages, 3))
+})

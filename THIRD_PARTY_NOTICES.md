@@ -1,0 +1,15 @@
+# Third-party notices
+
+PDF Probe uses Apache-2.0 for project code. This permits commercial and personal use and includes a patent grant. GPL-3.0 and AGPL-3.0 would add copyleft obligations and were considered for the project licence. Bundled projects retain their own terms.
+
+| Component | Licence | Use |
+| --- | --- | --- |
+| [React and React DOM](https://github.com/facebook/react) | MIT | UI and DOM rendering |
+| [Zod](https://github.com/colinhacks/zod) | MIT | Parameters and validation |
+| [Lucide](https://github.com/lucide-icons/lucide) | ISC | Icons, with upstream Feather attribution |
+| [Cantoo pdf-lib](https://github.com/cantoo-scribe/pdf-lib) | MIT | PDF manipulation and generation |
+| [PDF.js](https://github.com/mozilla/pdf.js) | Apache-2.0 | Rendering and text extraction |
+| [fflate](https://github.com/101arrowz/fflate) | MIT | ZIP output |
+| [ooxml-pages](https://github.com/Kai-Jungsthoefel/ooxml-pages) and [zip.js](https://github.com/gildas-lormeau/zip.js) | MIT and BSD-3-Clause, respectively | Browser DOCX pagination and archive reading |
+
+The build generates a combined third-party licence file and CycloneDX component inventory. PDF.js CMaps and standard fonts include separately redistributed upstream notices. The inventory includes the installed runtime dependency tree and may include optional native packages used only in Node. Vite, TypeScript and Playwright are development dependencies.

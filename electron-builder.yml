@@ -1,0 +1,37 @@
+appId: org.pdfprobe.desktop
+productName: PDF Probe
+asar: true
+directories:
+  output: releases
+files:
+  - dist/**/*
+  - desktop/main.cjs
+  - desktop/preload.cjs
+  - package.json
+  - LICENSE
+  - THIRD_PARTY_NOTICES.md
+  - '!node_modules/**/*'
+artifactName: PDF-Probe-${version}-${os}-${arch}.${ext}
+win:
+  target:
+    - nsis
+    - portable
+  signAndEditExecutable: false
+nsis:
+  artifactName: PDF-Probe-${version}-windows-${arch}-Setup.${ext}
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+portable:
+  artifactName: PDF-Probe-${version}-windows-${arch}-Portable.${ext}
+mac:
+  category: public.app-category.productivity
+  target:
+    - dmg
+    - zip
+linux:
+  category: Office
+  target:
+    - AppImage
+    - deb
+  maintainer: PDF Probe contributors
