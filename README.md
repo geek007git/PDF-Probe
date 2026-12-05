@@ -4,6 +4,13 @@ Every document. Every device. Everyone.
 
 PDF Probe is a local-first browser workspace for everyday document tasks. This development build includes 23 PDF operations, a passive PDF viewer, an editing workspace and Writer. See the [feature inventory](docs/FEATURE-INVENTORY.md).
 
+## Download the desktop app
+
+Get the [Windows, macOS and Linux downloads](https://github.com/geek007git/PDF-Probe/releases/latest).
+The app is free and open source under Apache-2.0. Its runtime and document engines
+are bundled, so installed users need no separate libraries, Node.js, Python or Word.
+Processing works offline. Initial releases are unsigned.
+
 ## Start the app
 
 For standalone Windows, macOS and Linux downloads and build instructions,
