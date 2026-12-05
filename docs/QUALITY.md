@@ -1,5 +1,19 @@
 # Testing and performance
 
+## Preview browser qualification
+
+The first GitHub CI run for the OCR/Android preview passed installation, the high-severity audit gate, type checking, all 26 unit tests and the production build. Its full browser run passed 7 of 10 suites. [Run and failure logs](https://github.com/geek007git/PDF-Probe/actions/runs/47505777160).
+
+| Browser / check | Result |
+| --- | --- |
+| Chromium catalogue/conversions/offline | Failed while waiting for the Offline indicator after the offline transition |
+| Firefox catalogue/conversions/offline and Writer | Passed |
+| Chromium mobile layouts, Android bridge integration, OCR and Writer | Passed |
+| WebKit catalogue/conversions | Failed during PDF-to-Word processing |
+| WebKit Writer | Failed on reload with a WebKit internal error |
+
+The local installed-Chrome run passed all six suites and the packaged Windows offline OCR check passed. These are separate environments and do not supersede the CI failures. Broader browser qualification remains open; no Safari or real Android compatibility claim follows from these results.
+
 Generate synthetic fixtures with unique page text, varying dimensions, rotations and media sizes. Assert page count, geometry, text and transformed order. Use independent rendering to test meaningful operation output. Extend the corpus with public-domain or explicitly licensed multilingual, scanned, archival, signed, encrypted, malformed and interactive files.
 
 Exercise real file selection, progress, cancellation, errors, download, mobile interactions and offline reload with Playwright. Run Chromium, Firefox and WebKit. Record actual Chrome, Edge, Firefox, Safari, Android Chrome and iOS Safari versions before public release. Automating WebKit on desktop does not cover iOS device behavior.

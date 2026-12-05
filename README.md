@@ -21,6 +21,8 @@ On Windows, download the installer, run it and open **PDF Probe**. Choose the po
 
 > The OCR edition is a **prerelease for testing**. The Android APK is debug-signed and has not yet been qualified on real phones. Permanent Android release signing and broader device testing remain pending. It is not a Play Store release.
 
+[CI status and checks](https://github.com/geek007git/PDF-Probe/actions/workflows/ci.yml): the first full browser run reports a Chromium offline-indicator timeout and WebKit conversion/reload failures. See the [qualification record](docs/QUALITY.md#preview-browser-qualification) before choosing the preview.
+
 ## Android APK
 
 1. [Download the test APK](https://github.com/geek007git/PDF-Probe/releases/download/v0.2.0-rc.1/PDF-Probe-0.2.0-rc.1-android-debug.apk) on your Android phone, or copy it from your computer.
