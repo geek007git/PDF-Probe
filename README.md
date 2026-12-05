@@ -2,11 +2,19 @@
 
 Every document. Every device. Everyone.
 
+[![Download Windows EXE](https://img.shields.io/badge/Download-Windows%20EXE-2563eb?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/geek007git/PDF-Probe/releases/download/v0.1.2/PDF-Probe-0.1.2-windows-x64-Setup.exe)
+
+**[Windows installer (.exe)](https://github.com/geek007git/PDF-Probe/releases/download/v0.1.2/PDF-Probe-0.1.2-windows-x64-Setup.exe)** · **[Windows portable (.exe)](https://github.com/geek007git/PDF-Probe/releases/download/v0.1.2/PDF-Probe-0.1.2-windows-x64-Portable.exe)** · [macOS & Linux downloads](https://github.com/geek007git/PDF-Probe/releases/latest)
+
+Download the installer, run it, and open **PDF Probe**. Choose the portable EXE to run without installing. No Node.js, Python, Microsoft Word or extra libraries needed. Processing works offline. Windows builds are unsigned.
+
+> These downloads are the published **v0.1.2** release. The **0.2.0 OCR edition is coming soon**; its release candidate is not yet published.
+
 PDF Probe is a local-first browser workspace for everyday document tasks. This development build includes 23 PDF operations, a passive PDF viewer, an editing workspace and Writer. See the [feature inventory](docs/FEATURE-INVENTORY.md).
 
 ## Download the desktop app
 
-Get the [Windows, macOS and Linux downloads](https://github.com/geek007git/PDF-Probe/releases/latest).
+Use the Windows download buttons above, or open [all releases and downloads](https://github.com/geek007git/PDF-Probe/releases).
 The app is free and open source under Apache-2.0. Its runtime and document engines
 are bundled, so installed users need no separate libraries, Node.js, Python or Word.
 Processing works offline. Initial releases are unsigned.
