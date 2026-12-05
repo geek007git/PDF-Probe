@@ -12,10 +12,10 @@ Free, open-source document tools that process your files on your device. The 0.2
 | --- | --- | --- |
 | Windows / stable 0.1.2 | [Installer EXE](https://github.com/geek007git/PDF-Probe/releases/download/v0.1.2/PDF-Probe-0.1.2-windows-x64-Setup.exe) / [Portable EXE](https://github.com/geek007git/PDF-Probe/releases/download/v0.1.2/PDF-Probe-0.1.2-windows-x64-Portable.exe) | Published stable version; does not include the new OCR edition |
 | Windows / OCR preview 0.2.0-rc.1 | [Installer EXE](https://github.com/geek007git/PDF-Probe/releases/download/v0.2.0-rc.1/PDF-Probe-0.2.0-rc.1-windows-x64-Setup.exe) / [Portable EXE](https://github.com/geek007git/PDF-Probe/releases/download/v0.2.0-rc.1/PDF-Probe-0.2.0-rc.1-windows-x64-Portable.exe) | Offline OCR and the current document workspace; unsigned |
-| Android / OCR test preview 0.2.0-rc.1 | [Download APK](https://github.com/geek007git/PDF-Probe/releases/download/v0.2.0-rc.1/PDF-Probe-0.2.0-rc.1-android-debug.apk) | About 81 MB; debug-signed test build; [installation steps below](#android-apk) |
+| Android / mobile UI preview 0.2.0-rc.2 | [Download APK](https://github.com/geek007git/PDF-Probe/releases/download/v0.2.0-rc.2/PDF-Probe-0.2.0-rc.2-android-debug.apk) | About 81 MB; debug-signed test build; [installation steps below](#android-apk) |
 | macOS / Linux | [Stable release downloads](https://github.com/geek007git/PDF-Probe/releases/tag/v0.1.2) | New OCR builds for these platforms are not attached to the preview |
 
-**[Preview release notes and files](https://github.com/geek007git/PDF-Probe/releases/tag/v0.2.0-rc.1)** / **[SHA-256 checksums](https://github.com/geek007git/PDF-Probe/releases/download/v0.2.0-rc.1/SHA256SUMS-0.2.0-rc.1.txt)** / [All releases](https://github.com/geek007git/PDF-Probe/releases)
+**[Android UI preview](https://github.com/geek007git/PDF-Probe/releases/tag/v0.2.0-rc.2)** / [Android checksum](https://github.com/geek007git/PDF-Probe/releases/download/v0.2.0-rc.2/PDF-Probe-0.2.0-rc.2-android-debug.apk.sha256) / [Windows OCR preview](https://github.com/geek007git/PDF-Probe/releases/tag/v0.2.0-rc.1) / [Windows checksums](https://github.com/geek007git/PDF-Probe/releases/download/v0.2.0-rc.1/SHA256SUMS-0.2.0-rc.1.txt) / [All releases](https://github.com/geek007git/PDF-Probe/releases)
 
 On Windows, download the installer, run it and open **PDF Probe**. Choose the portable EXE to run without installing. Document processing works offline. Windows packages are unsigned.
 
@@ -25,7 +25,11 @@ On Windows, download the installer, run it and open **PDF Probe**. Choose the po
 
 ## Android APK
 
-1. [Download the test APK](https://github.com/geek007git/PDF-Probe/releases/download/v0.2.0-rc.1/PDF-Probe-0.2.0-rc.1-android-debug.apk) on your Android phone, or copy it from your computer.
+**[New mobile interface preview (0.2.0-rc.2)](https://github.com/geek007git/PDF-Probe/releases/tag/v0.2.0-rc.2)** / [Screenshots and device-testing scope](docs/MOBILE-UI.md)
+
+Bottom navigation, larger touch controls, a compact file workspace, touch-friendly OCR languages and Android safe-area support are included in this version. It targets Samsung, Motorola, Poco, Redmi and Vivo screen layouts; physical testing on those brands remains pending.
+
+1. [Download the test APK](https://github.com/geek007git/PDF-Probe/releases/download/v0.2.0-rc.2/PDF-Probe-0.2.0-rc.2-android-debug.apk) on your Android phone, or copy it from your computer.
 2. Open the APK from Files or Downloads. If Android asks, allow installation from that browser or file manager, then tap **Install**.
 3. Open **PDF Probe**, select a document and choose a tool. The PDF/Word engines and all ten OCR language models are included. **Download** opens Android's save picker; **Share file** opens its share sheet.
 

@@ -17,3 +17,15 @@
 .edit-page-preview canvas { cursor: crosshair; }
 .edit-page-marks { position: absolute; inset: 0; pointer-events: none; width: 100%; height: 100%; }
 @media (max-width: 780px) { .editor-workspace { grid-template-columns: 1fr; } }
+@media (max-width: 760px) {
+  .editor-document, .editor-controls { padding: 13px; border-radius: 19px; min-width: 0; }
+  .editor-controls h2 { font-size: 1.35rem; }
+  .editor-controls label { gap: 7px; line-height: 1.5; }
+  .editor-controls input:not([type="checkbox"]), .editor-controls select { min-height: 50px; padding: 11px; font-size: 1rem; border-radius: 11px; }
+  .editor-controls fieldset { gap: 14px; }
+  .editor-controls .editor-check { align-items: flex-start; gap: 10px; }
+  .editor-controls .editor-check input { margin: 3px 0 0; }
+  .editor-controls form > .button { width: 100%; }
+  .editor-history { gap: 9px; }
+  .editor-history .button { flex: 1; }
+}

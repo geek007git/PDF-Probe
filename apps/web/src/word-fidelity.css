@@ -138,3 +138,20 @@
   .word-geometry { display: none; }
   .word-form-actions .button { flex: 1 0 auto; }
 }
+@media (max-width: 760px) {
+  .word-fidelity { padding-block: 18px 32px; }
+  .word-masthead { margin-bottom: 18px; }
+  .word-masthead p { font-size: .9rem; line-height: 1.55; }
+  .word-filebar, .word-editing, .word-preview-dock, .word-open { border-radius: 19px; }
+  .word-file-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .word-file-actions .button { min-height: 50px; font-size: .83rem; padding: 10px; }
+  .word-file-actions .icon-button { width: 48px; height: 48px; }
+  .word-tabs button { min-height: 64px; font-size: .75rem; line-height: 1.3; }
+  .word-fidelity input:is([type="text"], [type="number"], [type="search"]), .word-fidelity select, .word-fidelity textarea { min-height: 50px; font-size: 1rem; border-radius: 11px; }
+  .word-pane label { font-size: .85rem; gap: 7px; line-height: 1.4; }
+  .word-settings-card { padding: 12px; border-radius: 14px; }
+  .word-paragraph summary { min-height: 52px; }
+  .word-form-actions .button, .word-doc-preview .word-actions .button, .word-preview-refresh .button { min-height: 48px; padding: 10px 12px; font-size: .85rem; }
+  .word-text-pagination .icon-button { width: 48px; height: 48px; }
+  .word-doc-preview .word-actions { gap: 10px; }
+}

@@ -1,6 +1,6 @@
 {
   "name": "pdf-probe",
-  "version": "0.2.0-rc.1",
+  "version": "0.2.0-rc.2",
   "private": true,
   "type": "module",
   "license": "Apache-2.0",
@@ -13,7 +13,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test tests/unit/*.test.ts",
-    "test:e2e": "node --test tests/e2e/*.test.mjs",
+    "test:e2e": "node --test --test-concurrency=2 tests/e2e/*.test.mjs",
     "licenses": "node scripts/licenses.mjs",
     "desktop": "electron .",
     "desktop:build": "npm run build && electron-builder --publish never",

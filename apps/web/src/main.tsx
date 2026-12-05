@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import './style.css'
+import './mobile.css'
 import { clearAndroidExports, isAndroid } from './native'
 
 void clearAndroidExports().finally(() => createRoot(document.getElementById('root')!).render(<App />))

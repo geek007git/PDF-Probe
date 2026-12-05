@@ -50,7 +50,7 @@ test('OCR recognizes image-only PDFs, Word/text, tables, rotation, cancellation 
     const pdfFile = { name: 'scan.pdf', mimeType: 'application/pdf', buffer: scanned }
     const imageFile = { name: 'scan.png', mimeType: 'image/png', buffer: png }
     const text = await run('ocr-text', 'Scan to text', pdfFile, async () => {
-      await page.getByLabel('Recognition languages').selectOption(['eng', 'fra'])
+      await page.getByRole('group', { name: /Recognition languages/ }).getByLabel('French', { exact: true }).check()
       await page.getByLabel('Clean scan background').check()
     })
     assert.match(new TextDecoder().decode(text), /Invoice number 12345/)
@@ -91,7 +91,11 @@ test('OCR recognizes image-only PDFs, Word/text, tables, rotation, cancellation 
       ctx.fillText('भारत हिंदी भाषा', 100, 200); ctx.fillText('भारत हिंदी भाषा', 100, 340)
       return Array.from(Uint8Array.from(atob(canvas.toDataURL().split(',')[1]), c => c.charCodeAt(0)))
     }))
-    const hindi = await run('ocr-text', 'Scan to text', { ...imageFile, buffer: hindiImage }, async () => page.getByLabel('Recognition languages').selectOption('hin'))
+    const hindi = await run('ocr-text', 'Scan to text', { ...imageFile, buffer: hindiImage }, async () => {
+      const languages = page.getByRole('group', { name: /Recognition languages/ })
+      await languages.getByLabel('Hindi', { exact: true }).check()
+      await languages.getByLabel('English', { exact: true }).uncheck()
+    })
     assert.match(new TextDecoder().decode(hindi), /भारत/)
     // Wait for the service worker and warm every required OCR asset before offline reload.
     await page.evaluate(() => navigator.serviceWorker.ready)

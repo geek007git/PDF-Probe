@@ -1,5 +1,9 @@
 # Testing and performance
 
+## Mobile interface preview
+
+The 0.2.0-rc.2 local production build and 26 unit tests passed. All 17 installed-Chrome checks passed, including ten touch viewport sizes and additional enlarged-text, safe-area, keyboard, language-selection and dark-theme checks. The rebuilt Android APK's signature and ten bundled OCR model hashes verified. See the [mobile interface screenshots and qualification scope](MOBILE-UI.md). Physical testing on Samsung, Motorola, Poco, Redmi and Vivo remains pending.
+
 ## Preview browser qualification
 
 The first GitHub CI run for the OCR/Android preview passed installation, the high-severity audit gate, type checking, all 26 unit tests and the production build. Its full browser run passed 7 of 10 suites. [Run and failure logs](https://github.com/geek007git/PDF-Probe/actions/runs/47505777160).

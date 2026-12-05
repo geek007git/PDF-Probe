@@ -30,6 +30,30 @@
 .writer-footer { font-size: .9rem; border-top: 1px solid var(--line); align-items: baseline; }
 .writer-status:not(:empty), .writer-recover { margin-top: 12px; }
 .writer-recover { justify-content: start; background: var(--surface); border-radius: 9px; padding: 10px 12px; }
+@media (max-width: 760px) {
+  .writer { padding-block: 22px 30px; }
+  .writer h1 { font-size: 2.3rem; }
+  .writer-heading { gap: 20px; }
+  .writer-heading > div { width: 100%; }
+  .writer-heading p { font-size: .9rem; line-height: 1.55; }
+  .writer-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; gap: 9px; }
+  .writer-actions .button { padding-inline: 10px; font-size: .85rem; }
+  .writer-container { border-radius: 19px; overflow: clip; }
+  .writer-top { align-items: stretch; gap: 14px; padding: 16px; }
+  .writer-top label { width: 100%; display: grid; gap: 7px; font-size: .85rem; font-weight: 650; }
+  .writer-top input, .writer select { min-height: 50px; padding: 11px; font-size: 1rem; border-radius: 11px; width: 100%; min-width: 0; }
+  .writer-export { display: grid; grid-template-columns: minmax(0, 1fr) auto; width: 100%; gap: 9px; }
+  .writer-export .button { min-height: 50px; }
+  .writer-export .error { grid-column: 1 / -1; }
+  .writer-toolbar { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-inline: contain; gap: 8px; padding: 11px; scrollbar-width: thin; }
+  .writer-toolbar .icon-button { width: 48px; height: 48px; }
+  .writer-toolbar select { width: 170px; flex: none; }
+  .writer-canvas { padding: 10px; }
+  .writer-sheet { padding: 24px 18px; min-height: 55svh; font-size: 1rem; border-radius: 8px; }
+  .writer-footer { padding: 14px; gap: 12px; line-height: 1.5; font-size: .8rem; }
+  .writer-footer label { gap: 9px; min-height: 48px; flex-wrap: nowrap; }
+  .writer-footer input { margin: 0; }
+}
 @media print {
   @page { size: A4; margin: 18mm; }
   body:has(.writer) { color: black; background: white; }

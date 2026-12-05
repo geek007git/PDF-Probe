@@ -85,17 +85,22 @@ export default function Workbench({ id, initialFiles, onSuccess }: { id: Operati
   }
   return <>
     <div className="work-heading"><div><p className="tool-category">{tool.category}</p><h1>{tool.name}</h1><p>{tool.description}</p></div><span className="tool-local"><ShieldCheck size={18} /> On-device processing</span></div>
+    <ol className="workflow-steps" aria-label="Document workflow">
+      <li aria-current={!files.length && !result ? 'step' : undefined}><span>1</span> Add files</li>
+      <li aria-current={!!files.length && !result ? 'step' : undefined}><span>2</span> Make changes</li>
+      <li aria-current={result ? 'step' : undefined}><span>3</span> Save a copy</li>
+    </ol>
     <div className="work-panel">
-      {!status && !result && <Upload accept={formats[tool.input]} multiple={tool.multiple} onFiles={add} />}
+      {!status && !result && <Upload accept={formats[tool.input]} multiple={tool.multiple} onFiles={add} compact={!!files.length} />}
       {!!files.length && !result && <ol className="file-list" aria-label="Selected files">
         {files.map((file, index) => <li key={index}>
-          <FileText size={19} aria-hidden="true" /><span className="filename">{file.name}</span><span className="file-size">{size(file.size)}</span>
-          {tool.multiple && <><button type="button" className="icon-button" disabled={!!status || index === 0} aria-label={`Move file ${index + 1} up`} onClick={() => move(index, -1)}><ArrowUp size={16} /></button>
+          <span className="file-symbol"><FileText size={21} aria-hidden="true" /></span><div className="file-details"><span className="filename">{file.name}</span><span className="file-size">{size(file.size)}{tool.multiple ? ` · File ${index + 1}` : ''}</span></div>
+          <div className="file-controls">{tool.multiple && <><button type="button" className="icon-button" disabled={!!status || index === 0} aria-label={`Move file ${index + 1} up`} onClick={() => move(index, -1)}><ArrowUp size={18} /></button>
           <button type="button" className="icon-button" disabled={!!status || index === files.length - 1} aria-label={`Move file ${index + 1} down`} onClick={() => move(index, 1)}><ArrowDown size={16} /></button></>}
           <button type="button" className="icon-button" disabled={!!status} aria-label={`Remove file ${index + 1}`} onClick={() => {
             setFiles(current => current.filter((_, i) => i !== index))
             if (id === 'organise-pdf') setOptions({ pages: '' })
-          }}><X size={17} /></button>
+          }}><X size={18} /></button></div>
         </li>)}
       </ol>}
       {!!files.length && !status && !result && <>
@@ -107,9 +112,13 @@ export default function Workbench({ id, initialFiles, onSuccess }: { id: Operati
         </div>}
         <div className="settings">
           {tool.input === 'scan' && <>
-            <label>Recognition languages (choose up to 3)<select multiple value={(options.languages as string[] | undefined) ?? ['eng']} onChange={event => setOptions({ ...options, languages: Array.from(event.target.selectedOptions, option => option.value) })}>
-              {Object.entries(ocrLanguages).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
-            </select><small>Use Ctrl or Command to select multiple languages. All ten language models are bundled for offline use.</small></label>
+            <fieldset className="language-picker"><legend>Recognition languages <span>Choose up to 3</span></legend><div className="language-grid">
+              {Object.entries(ocrLanguages).map(([code, label]) => {
+                const selected = (options.languages as string[] | undefined) ?? ['eng']
+                const checked = selected.includes(code)
+                return <label key={code} className="language-choice"><input type="checkbox" checked={checked} disabled={checked ? selected.length === 1 : selected.length >= 3} onChange={() => setOptions({ ...options, languages: checked ? selected.filter(value => value !== code) : [...selected, code] })} /><span>{label}</span></label>
+              })}
+            </div><p className="hint">Select the languages in your document. All ten work offline in the installed app.</p></fieldset>
             <label>Rotate scans clockwise<select value={String(options.rotation ?? 0)} onChange={event => setOptions({ ...options, rotation: event.target.value })}>
               <option value="0">No rotation</option><option value="90">90 degrees</option><option value="180">180 degrees</option><option value="270">270 degrees</option>
             </select></label>
@@ -140,8 +149,7 @@ export default function Workbench({ id, initialFiles, onSuccess }: { id: Operati
           {id === 'insert-blank-pages' && <label>Blank pages to insert<input type="number" min="1" max="1000" step="1" value={String(options.count)} onChange={event => setOptions({ ...options, count: event.target.value })} /><small>Blank pages match the size and rotation of the neighboring page.</small></label>}
           {id === 'insert-pdf-pages' && <label>Pages from file 2 (optional)<input value={String(options.pages ?? '')} placeholder="1, 3-5" onChange={event => setOptions({ ...options, pages: event.target.value })} /><small>Leave blank to insert all pages from file 2.</small></label>}
         </div>
-        <button type="button" ref={action} className="button primary" disabled={files.length < tool.minFiles} onClick={() => void start()}>{tool.name}</button>
-        {files.length < tool.minFiles && <p className="hint">Choose at least {tool.minFiles} files to continue.</p>}
+        <div className="work-action"><span>{files.length < tool.minFiles ? `Choose at least ${tool.minFiles} files to continue` : `${files.length} ${files.length === 1 ? 'file' : 'files'} ready`}</span><button type="button" ref={action} className="button primary" disabled={files.length < tool.minFiles} onClick={() => void start()}>{tool.name}</button></div>
       </>}
       {status && <div className="status">
         <p role="status">{status.stage}{status.total ? ` (${status.completed} of ${status.total})` : '…'}</p>

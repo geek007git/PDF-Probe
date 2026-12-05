@@ -2,13 +2,14 @@ import { lazy, Suspense, useEffect, useState } from 'react'
 import {
   Archive, ArrowDownUp, ArrowLeft, ArrowUpRight, Camera, ChevronRight, Copy, Crop,
   FileDiff, FileImage, FilePlus2, Files, FileText, Hash, Info, Layers, Link, LockKeyhole, Moon, ScanLine,
-  Search, Scissors, RotateCw, Stamp, Sun, Upload, X,
+  Search, Scissors, RotateCw, Stamp, Sun, Upload, X, Grid2X2, BookOpen, PenLine,
 } from 'lucide-react'
 import { categories, isOperation, operationIds, registry } from '../../../packages/operation-registry/index'
 import type { OperationId } from '../../../packages/operation-registry/index'
 import { readPreference, writePreference } from './preferences'
 import { Upload as FilePicker } from './Upload'
 import { routeFromPath } from '../../../packages/operation-registry/routes'
+import { updateSystemBars } from './native'
 
 const Workbench = lazy(() => import('./Workbench'))
 const Viewer = lazy(() => import('./Viewer'))
@@ -72,7 +73,36 @@ export function App() {
     addEventListener('offline', update)
     return () => { removeEventListener('popstate', change); removeEventListener('online', update); removeEventListener('offline', update) }
   }, [])
-  useEffect(() => { document.documentElement.dataset.theme = theme }, [theme])
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#181f33' : '#ffffff')
+    void updateSystemBars(theme).catch(() => {})
+  }, [theme])
+  useEffect(() => {
+    const viewport = window.visualViewport
+    let availableHeight = viewport?.height ?? innerHeight
+    const typing = () => document.activeElement instanceof HTMLElement && document.activeElement.matches('input:not([type="checkbox"], [type="radio"]), textarea, [contenteditable="true"]')
+    const update = () => {
+      const height = viewport?.height ?? innerHeight
+      if (!typing()) availableHeight = height
+      document.documentElement.dataset.keyboard = String(typing() && (viewport?.scale ?? 1) === 1 && availableHeight - height > 140)
+    }
+    const focus = () => requestAnimationFrame(update)
+    const rotate = () => { availableHeight = viewport?.height ?? innerHeight; update() }
+    viewport?.addEventListener('resize', update)
+    addEventListener('resize', update)
+    addEventListener('orientationchange', rotate)
+    document.addEventListener('focusin', focus)
+    document.addEventListener('focusout', focus)
+    return () => {
+      viewport?.removeEventListener('resize', update)
+      removeEventListener('resize', update)
+      removeEventListener('orientationchange', rotate)
+      document.removeEventListener('focusin', focus)
+      document.removeEventListener('focusout', focus)
+      delete document.documentElement.dataset.keyboard
+    }
+  }, [])
   useEffect(() => {
     document.title = tool ? `${tool.name} | PDF Probe` : route === 'viewer' ? 'PDF Viewer | PDF Probe' : route === 'writer' ? 'Writer | PDF Probe' : route === 'word-fidelity' ? 'Edit Word text and page layout | PDF Probe' : route === 'install' ? 'Install PDF Probe' : 'PDF Probe | Free, private PDF tools'
   }, [route, tool])
@@ -117,7 +147,7 @@ export function App() {
     <a className="skip" href="#main">Skip to content</a>
     <header className="site-header"><div className="wrap nav">
       <Brand />
-      <nav aria-label="Main navigation">
+      <nav className="desktop-nav" aria-label="Main navigation">
         <a href="/#tools" aria-current={!route || (tool && route !== 'edit-pdf') ? 'location' : undefined}>All tools</a>
         <a href="/viewer" aria-current={route === 'viewer' ? 'page' : undefined}>PDF viewer</a>
         <a href="/edit-pdf" aria-current={route === 'edit-pdf' ? 'page' : undefined}>Editor</a>
@@ -141,6 +171,7 @@ export function App() {
             <a className="button outline" href="#tools">Explore all tools <ChevronRight size={17} /></a>
           </div>
           <div className="hero-art">
+            <div className="quick-start-copy"><span><Upload size={22} /></span><div><h2>Start with a document</h2><p>Open a file. Make it yours.</p></div></div>
             <div className="blue-grid" aria-hidden="true" />
             <div className="hero-art-top"><span><Upload size={16} /> Quick start</span><span className="local-chip"><span /> Local processing</span></div>
             <div className="docs-art" aria-hidden="true">
@@ -156,10 +187,10 @@ export function App() {
         <section className="catalogue wrap" id="tools" aria-labelledby="tool-title">
           <div className="catalogue-head">
             <div><h2 id="tool-title">PDF tools</h2><p>Find the right tool for the job.</p></div>
-            <div className="search"><Search size={19} /><input aria-label="Search PDF tools" type="search" placeholder="Search tools…" value={query} onChange={event => setQuery(event.target.value)} /></div>
+            <div className="search"><Search size={20} /><input aria-label="Search PDF tools" type="search" enterKeyHint="search" placeholder="What do you want to do?" value={query} onChange={event => setQuery(event.target.value)} />{query && <button className="search-clear" type="button" aria-label="Clear search" onClick={() => setQuery('')}><X size={18} /></button>}</div>
           </div>
           <div className="filters" aria-label="Filter tools">
-            {['All tools', ...categories].map(label => <button key={label} type="button" aria-pressed={category === label} onClick={() => setCategory(label)}>{label}</button>)}
+            {['All tools', ...categories].map(label => <button key={label} type="button" aria-pressed={category === label} onClick={event => { setCategory(label); event.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }}>{label}</button>)}
           </div>
           <div className="section-label"><h3>{filtered ? 'Matching tools' : 'Popular tools'}</h3><span aria-live="polite">{cardIds.length} tools</span></div>
           {cardIds.length ? <div className="tool-grid">{cardIds.map(id => <Card key={id} id={id} />)}</div> : <p className="empty">No tools match your search.</p>}
@@ -195,5 +226,11 @@ export function App() {
       <section className="wrap privacy" id="privacy"><span className="privacy-icon"><LockKeyhole size={24} /></span><div><h2>Your files stay yours.</h2><p>PDF Probe processes documents in your browser. There’s no account, file upload or tracking.</p></div></section>
     </main>
     <footer><div className="wrap footer"><Brand /><p>Every document. Every device. Everyone.</p><a href="/install">Install app</a><a href="/#privacy">Privacy</a>{import.meta.env.VITE_PDF_PROBE_REPOSITORY && <a href={import.meta.env.VITE_PDF_PROBE_REPOSITORY}>GitHub</a>}<a href={import.meta.env.DEV ? '/THIRD_PARTY_NOTICES.md' : '/licenses.txt'}>Open-source licences</a></div></footer>
+    <nav className="mobile-nav" aria-label="Mobile navigation">
+      <a href="/#tools" aria-current={!route || (tool && route !== 'edit-pdf') ? 'page' : undefined}><span><Grid2X2 size={22} /></span>Tools</a>
+      <a href="/viewer" aria-current={route === 'viewer' ? 'page' : undefined}><span><BookOpen size={22} /></span>Viewer</a>
+      <a href="/edit-pdf" aria-current={route === 'edit-pdf' ? 'page' : undefined}><span><ScanLine size={22} /></span>Editor</a>
+      <a href="/writer" aria-current={route === 'writer' || route === 'word-fidelity' ? 'page' : undefined}><span><PenLine size={22} /></span>Writer</a>
+    </nav>
   </>
 }

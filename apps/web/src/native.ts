@@ -3,6 +3,10 @@ import { Directory, Filesystem } from '@capacitor/filesystem'
 import { Share } from '@capacitor/share'
 
 export const isAndroid = Capacitor.getPlatform() === 'android'
+const SystemBars = registerPlugin<{ setStyle(options: { style: 'LIGHT' | 'DARK' }): Promise<void> }>('SystemBars')
+export async function updateSystemBars(theme: string) {
+  if (isAndroid) await SystemBars.setStyle({ style: theme === 'dark' ? 'DARK' : 'LIGHT' })
+}
 const DocumentSave = registerPlugin<{
   save(options: { path: string; name: string; mime: string }): Promise<void>
   print(options: { title: string }): Promise<void>

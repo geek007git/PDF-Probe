@@ -1,5 +1,7 @@
 # Android APK
 
+The current Android UI preview is **0.2.0-rc.2**. See the [mobile interface screenshots and qualification scope](MOBILE-UI.md).
+
 PDF Probe has a Capacitor 8 Android project in `android/`. The production website, PDF and Word engines, OCR runtime and ten language models are bundled into the APK. Processing does not require a hosted website. Generated documents use Android's Create document picker for saving and its native share sheet for sharing. App backup is disabled; temporary shared exports are cleared at the next launch.
 
 ## Build a test APK
@@ -11,7 +13,7 @@ npm ci
 npm run android:apk
 ```
 
-The command builds the web app, syncs bundled assets, and creates a debug-signed test APK and SHA-256 checksum in `releases/`. Install with `adb install -r releases/PDF-Probe-0.2.0-rc.1-android-debug.apk`, or copy the APK to a phone and open it. Android may require permission to install from that source. Keep Android System WebView current; the web engine requires modern JavaScript and WebAssembly.
+The command builds the web app, syncs bundled assets, and creates a debug-signed test APK and SHA-256 checksum in `releases/`. Install with `adb install -r releases/PDF-Probe-0.2.0-rc.2-android-debug.apk`, or copy the APK to a phone and open it. Android may require permission to install from that source. Keep Android System WebView current; the web engine requires modern JavaScript and WebAssembly.
 
 This workspace also contains an isolated Java/SDK installation in the ignored `.android-tools/` directory. The build script automatically uses it when system toolchain environment variables are unset. It does not change Windows system settings. Each APK build checks all ten packaged language filenames and compares the expanded model bytes with their source SHA-256 digests.
 

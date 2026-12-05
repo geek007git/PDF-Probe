@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0-rc.2 - Android interface preview
+
+- Added a compact phone home screen and persistent Tools, Viewer, Editor and Writer navigation.
+- Reworked upload panels, file rows, result actions and document controls for touch use.
+- Replaced the desktop OCR multiselect with language checkboxes and a three-language selection limit.
+- Added Android status/gesture-bar and display-cutout spacing using Capacitor's safe-area values, plus theme-aware system-bar contrast.
+- Added a reachable primary action, keyboard-aware navigation, larger form controls and scrollable Writer tools.
+- Added a viewport regression matrix covering compact phones, large phones, tablets, landscape, enlarged text and simulated safe areas. Physical testing on Samsung, Motorola, Poco, Redmi and Vivo remains pending.
+
 ## Android APK preparation
 
 - Added an offline Capacitor Android app with bundled engines, Android document saving and native sharing.
