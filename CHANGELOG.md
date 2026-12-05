@@ -1,5 +1,19 @@
 # Changelog
 
+## Android APK preparation
+
+- Added an offline Capacitor Android app with bundled engines, Android document saving and native sharing.
+- Added local test/release APK build commands, optional permanent release signing, checksums and a CI test-APK workflow.
+- Updated Vite and the builder's tar dependency to remove high-severity audit findings. Moderate build-tool findings and device qualification remain open.
+
+## 0.2.0-rc.1 — Offline OCR release candidate
+
+- Added searchable PDF, editable Word and plain text OCR from scanned PDFs and JPG/PNG images.
+- Bundled Tesseract.js 7 and ten recognition languages; no cloud document processing or model downloads required in the installed desktop app.
+- Added quarter-turn rotation, automatic small-angle straightening and optional grayscale/contrast scan cleanup.
+- Added approximate table extraction as TSV and layout JSON with word coordinates and confidence.
+- Added OCR schema/table tests, browser conversion, Hindi recognition, cancellation and cached offline tests, and desktop offline OCR checks. See [release notes](docs/OCR-RELEASE.md).
+
 ## Word workspace and advanced layout
 
 - Added custom column widths and gaps and creation of default section headers and footers with optional page numbers.

@@ -17,6 +17,7 @@ const WordFidelity = lazy(() => import('./WordFidelity'))
 const Editor = lazy(() => import('./Editor'))
 const Install = lazy(() => import('./Install'))
 const icons = {
+  'ocr-pdf': ScanLine, 'ocr-word': FileText, 'ocr-text': FileText, 'ocr-tables': Layers,
   'merge-pdf': Files, 'split-pdf': Scissors, 'remove-pages': X, 'extract-pages': FilePlus2,
   'organise-pdf': Layers, 'reverse-pages': ArrowDownUp, 'duplicate-pages': Copy,
   'insert-blank-pages': FilePlus2, 'insert-pdf-pages': Files,

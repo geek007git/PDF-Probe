@@ -7,6 +7,7 @@ import { readDraft, removeDraft, saveDraft } from '../../../packages/writer-engi
 import type { Draft } from '../../../packages/writer-engine/drafts'
 import { readPreference, writePreference } from './preferences'
 import { ShareOutput } from './ShareOutput'
+import { isAndroid, printDocument, saveAndroidFile } from './native'
 import './writer.css'
 
 const defaultTitle = 'Untitled document'
@@ -30,6 +31,7 @@ export default function Writer() {
   const [draft, setDraft] = useState<Draft>()
   const [saving, setSaving] = useState(() => readPreference('writer-autosave') === 'true')
   const [opening, setOpening] = useState(false)
+  const [exporting, setExporting] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [status, setStatus] = useState('')
@@ -120,11 +122,13 @@ export default function Writer() {
     update()
   }
 
-  function exportFile(event: FormEvent) {
+  async function exportFile(event: FormEvent) {
     event.preventDefault()
+    if (exporting) return
     const root = editor.current
     if (!root) return
     setError('')
+    setExporting(true)
     try {
       const canonical = cleanContent(root.innerHTML)
       const docx = format === 'docx' ? createDocx(canonical.innerHTML) : undefined
@@ -135,15 +139,20 @@ export default function Writer() {
           : '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>' + documentTitle.innerHTML + '</title></head><body>' + canonical.innerHTML + '</body></html>'
       const name = (title.replace(/[<>:"/\\|?*\u0000-\u001F]/g, '_').trim() || defaultTitle) + '.' + format
       const file = new File([payload], name, { type: fileFormats[format] })
-      const url = URL.createObjectURL(file)
-      const link = document.createElement('a')
-      link.href = url
-      link.download = name
-      link.click()
+      if (isAndroid) await saveAndroidFile(file)
+      else {
+        const url = URL.createObjectURL(file)
+        const link = document.createElement('a')
+        link.href = url
+        link.download = name
+        link.click()
+        setTimeout(() => URL.revokeObjectURL(url), 30_000)
+      }
       setExportedFile(file)
-      setTimeout(() => URL.revokeObjectURL(url), 30_000)
       setStatus(format.toUpperCase() + ' exported.')
-    } catch { setError('The document could not be exported.') }
+    } catch (cause) {
+      if (!(cause && typeof cause === 'object' && 'code' in cause && cause.code === 'CANCELLED')) setError('The document could not be exported.')
+    } finally { setExporting(false) }
   }
 
   function newDocument() {
@@ -176,7 +185,7 @@ export default function Writer() {
         <button type="button" className="button outline" disabled={opening} onClick={newDocument}><FilePlus size={18} /> New</button>
         <button type="button" className="button outline" disabled={opening} onClick={handleOpen}><UploadCloud size={18} /> Open</button>
         <a className="button outline" href="/word-fidelity">Edit Word text and page layout</a>
-        <button type="button" className="button outline" disabled={opening} onClick={() => window.print()}><Printer size={18} /> Print / PDF</button>
+        <button type="button" className="button outline" disabled={opening} onClick={() => void printDocument(title).catch(() => setError('The print dialog could not open.'))}><Printer size={18} /> Print / PDF</button>
       </div>
     </div>
     {draft && <div className="writer-recover">
@@ -189,7 +198,7 @@ export default function Writer() {
         <label>Document name<input maxLength={180} value={title} disabled={opening} onChange={event => { setTitle(event.target.value); update(event.target.value) }} /></label>
         <form className="writer-export" onSubmit={exportFile}>
           <select value={format} aria-label="Export format" onChange={event => setFormat(event.target.value as keyof typeof fileFormats)}><option value="docx">Word (.docx)</option><option value="html">HTML</option><option value="txt">Plain text</option></select>
-          <button className="button primary" disabled={opening}><Download size={18} /> Export</button>
+          <button className="button primary" disabled={opening || exporting}><Download size={18} /> {exporting ? 'Exporting…' : 'Export'}</button>
           <ShareOutput key={exportedFile?.lastModified} file={exportedFile} />
         </form>
       </div>

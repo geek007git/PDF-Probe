@@ -1,6 +1,7 @@
 import { z } from 'zod'
+import { ocrOptions } from '../ocr-engine/options.ts'
 
-export const categories = ['Organise PDF', 'Optimise PDF', 'Convert to PDF', 'Convert from PDF', 'Edit PDF', 'PDF Security'] as const
+export const categories = ['Organise PDF', 'Optimise PDF', 'Convert to PDF', 'Convert from PDF', 'Edit PDF', 'PDF Security', 'OCR & scans'] as const
 type Category = typeof categories[number]
 export type Format = 'pdf' | 'jpg' | 'png' | 'txt' | 'zip' | 'docx'
 export const mime: Record<Format, string> = {
@@ -36,10 +37,10 @@ export const pdfMark = z.discriminatedUnion('kind', [
 ])
 export type PdfMark = z.infer<typeof pdfMark>
 
-function tool(name: string, description: string, category: Category, schema = params.empty as z.ZodType, input: Format = 'pdf', output: Format = 'pdf', minFiles = 1, multiple = false, maxFiles = multiple ? Infinity : 1) {
+function tool(name: string, description: string, category: Category, schema = params.empty as z.ZodType, input: Format | 'scan' = 'pdf', output: Format = 'pdf', minFiles = 1, multiple = false, maxFiles = multiple ? Infinity : 1) {
   return {
     name, description, category, schema, input, output, minFiles, multiple, maxFiles,
-    engine: input === 'pdf' && (output === 'jpg' || output === 'png' || output === 'txt' || output === 'docx') ? 'pdfjs' : 'pdf-lib',
+    engine: input === 'scan' ? 'ocr' : input === 'pdf' && (output === 'jpg' || output === 'png' || output === 'txt' || output === 'docx') ? 'pdfjs' : 'pdf-lib',
     browser: 'Modern browser with module workers. Image export also requires OffscreenCanvas.',
     resources: 'Input and output buffered in memory. One job at a time.',
     progress: 'Completed files, pages or processing stages.',
@@ -50,6 +51,10 @@ function tool(name: string, description: string, category: Category, schema = pa
 }
 
 export const registry = {
+  'ocr-pdf': tool('Searchable PDF (OCR)', 'Recognize scanned PDFs or images and add searchable text to a new PDF.', 'OCR & scans', ocrOptions, 'scan', 'pdf', 1, true),
+  'ocr-word': tool('Scan to Word', 'Turn scanned PDFs and images into editable Word paragraphs using OCR.', 'OCR & scans', ocrOptions, 'scan', 'docx', 1, true),
+  'ocr-text': tool('Scan to text', 'Recognize text in scanned PDFs or images in multiple languages.', 'OCR & scans', ocrOptions, 'scan', 'txt', 1, true),
+  'ocr-tables': tool('Scan tables & layout', 'Extract approximate table rows and document layout with word positions and confidence.', 'OCR & scans', ocrOptions, 'scan', 'zip', 1, true),
   'merge-pdf': tool('Merge PDF', 'Combine multiple PDFs into one file, in the order you choose.', 'Organise PDF', params.empty, 'pdf', 'pdf', 2, true),
   'split-pdf': tool('Split PDF', 'Split a PDF into single pages or custom page groups in a ZIP download.', 'Organise PDF', params.split, 'pdf', 'zip'),
   'remove-pages': tool('Remove pages', 'Remove selected pages and download a fresh copy.', 'Organise PDF', params.pages),

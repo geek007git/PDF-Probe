@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { cp, mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { operationIds, registry } from '../packages/operation-registry/index.ts'
 import { collectLicenses } from './licenses.mjs'
+import { copyOcrAssets } from './ocr-assets.mjs'
 
 const prefix = 'dist'
 const source = await readFile(prefix + '/index.html', 'utf8')
@@ -32,6 +33,7 @@ if (origin) {
   await writeFile(prefix + '/sitemap.xml', '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + ['/', ...routes.map(([path]) => path)].map(path => '<url><loc>' + escape(origin + path) + '</loc></url>').join('') + '</urlset>')
 }
 await mkdir(prefix + '/pdf-assets', { recursive: true })
+await copyOcrAssets(prefix + '/ocr-assets')
 for (const folder of ['standard_fonts', 'cmaps']) {
   await cp('node_modules/pdfjs-dist/' + folder, prefix + '/pdf-assets/' + folder, { recursive: true })
 }
@@ -53,7 +55,7 @@ self.addEventListener('fetch', event => {
   const url = new URL(event.request.url)
   if (event.request.method !== 'GET' || url.origin !== self.location.origin) return
   const navigation = event.request.mode === 'navigate'
-  if (!navigation && !/^\\/(assets|pdf-assets)\\//.test(url.pathname)) return
+  if (!navigation && !/^\\/(assets|pdf-assets|ocr-assets)\\//.test(url.pathname)) return
   event.respondWith((async () => {
     const cache = await caches.open(cacheName)
     if (navigation) {

@@ -3,8 +3,9 @@
 Free and open source under Apache-2.0. Desktop downloads bundle Chromium,
 the application and its PDF/Word engines. Users do not need Node.js, Python,
 Microsoft Word, a browser install, or separate library downloads. Document
-processing works offline, including the first launch. Scanned PDFs can be
-exported as page images in Word; editable scanned text still needs OCR.
+processing works offline, including the first launch. The 0.2.0 release candidate
+bundles OCR and ten language models for searchable PDFs and editable scanned
+text or Word output. See [OCR release notes](OCR-RELEASE.md).
 
 ## Build from source
 
@@ -17,7 +18,7 @@ npm run desktop:build
 
 Installers are written to `releases/`. `npm run desktop` opens the last built
 application. Run `npm run test:desktop` after `npm run build` to check local
-navigation, PDF-to-Word modes and the absence of external document requests.
+navigation, PDF-to-Word modes, bundled OCR and the absence of external document requests.
 Build tools download dependencies during development; installed users do not.
 
 ## Downloads and releases

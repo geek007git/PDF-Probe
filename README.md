@@ -2,24 +2,46 @@
 
 Every document. Every device. Everyone.
 
-[![Download Windows EXE](https://img.shields.io/badge/Download-Windows%20EXE-2563eb?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/geek007git/PDF-Probe/releases/download/v0.1.2/PDF-Probe-0.1.2-windows-x64-Setup.exe)
+Free, open-source document tools that process your files on your device. The 0.2.0 preview includes 28 document operations, offline OCR, a PDF viewer, Editor and Writer. No processing server, Node.js, Python or Microsoft Word is needed to use an installed app.
 
-**[Windows installer (.exe)](https://github.com/geek007git/PDF-Probe/releases/download/v0.1.2/PDF-Probe-0.1.2-windows-x64-Setup.exe)** · **[Windows portable (.exe)](https://github.com/geek007git/PDF-Probe/releases/download/v0.1.2/PDF-Probe-0.1.2-windows-x64-Portable.exe)** · [macOS & Linux downloads](https://github.com/geek007git/PDF-Probe/releases/latest)
+**[Downloads](#downloads) / [Android APK](#android-apk) / [PDF tools](#use-the-tools) / [OCR](#recognize-scans-with-ocr) / [PDF editor](#edit-a-pdf) / [Writer](#use-writer) / [Developer setup](#developer-setup) / [Documentation](#documentation)**
 
-Download the installer, run it, and open **PDF Probe**. Choose the portable EXE to run without installing. No Node.js, Python, Microsoft Word or extra libraries needed. Processing works offline. Windows builds are unsigned.
+## Downloads
 
-> These downloads are the published **v0.1.2** release. The **0.2.0 OCR edition is coming soon**; its release candidate is not yet published.
+| Platform / channel | Download | Details |
+| --- | --- | --- |
+| Windows / stable 0.1.2 | [Installer EXE](https://github.com/geek007git/PDF-Probe/releases/download/v0.1.2/PDF-Probe-0.1.2-windows-x64-Setup.exe) / [Portable EXE](https://github.com/geek007git/PDF-Probe/releases/download/v0.1.2/PDF-Probe-0.1.2-windows-x64-Portable.exe) | Published stable version; does not include the new OCR edition |
+| Windows / OCR preview 0.2.0-rc.1 | [Installer EXE](https://github.com/geek007git/PDF-Probe/releases/download/v0.2.0-rc.1/PDF-Probe-0.2.0-rc.1-windows-x64-Setup.exe) / [Portable EXE](https://github.com/geek007git/PDF-Probe/releases/download/v0.2.0-rc.1/PDF-Probe-0.2.0-rc.1-windows-x64-Portable.exe) | Offline OCR and the current document workspace; unsigned |
+| Android / OCR test preview 0.2.0-rc.1 | [Download APK](https://github.com/geek007git/PDF-Probe/releases/download/v0.2.0-rc.1/PDF-Probe-0.2.0-rc.1-android-debug.apk) | About 81 MB; debug-signed test build; [installation steps below](#android-apk) |
+| macOS / Linux | [Stable release downloads](https://github.com/geek007git/PDF-Probe/releases/tag/v0.1.2) | New OCR builds for these platforms are not attached to the preview |
 
-PDF Probe is a local-first browser workspace for everyday document tasks. This development build includes 23 PDF operations, a passive PDF viewer, an editing workspace and Writer. See the [feature inventory](docs/FEATURE-INVENTORY.md).
+**[Preview release notes and files](https://github.com/geek007git/PDF-Probe/releases/tag/v0.2.0-rc.1)** / **[SHA-256 checksums](https://github.com/geek007git/PDF-Probe/releases/download/v0.2.0-rc.1/SHA256SUMS-0.2.0-rc.1.txt)** / [All releases](https://github.com/geek007git/PDF-Probe/releases)
 
-## Download the desktop app
+On Windows, download the installer, run it and open **PDF Probe**. Choose the portable EXE to run without installing. Document processing works offline. Windows packages are unsigned.
 
-Use the Windows download buttons above, or open [all releases and downloads](https://github.com/geek007git/PDF-Probe/releases).
-The app is free and open source under Apache-2.0. Its runtime and document engines
-are bundled, so installed users need no separate libraries, Node.js, Python or Word.
-Processing works offline. Initial releases are unsigned.
+> The OCR edition is a **prerelease for testing**. The Android APK is debug-signed and has not yet been qualified on real phones. Permanent Android release signing and broader device testing remain pending. It is not a Play Store release.
 
-## Start the app
+## Android APK
+
+1. [Download the test APK](https://github.com/geek007git/PDF-Probe/releases/download/v0.2.0-rc.1/PDF-Probe-0.2.0-rc.1-android-debug.apk) on your Android phone, or copy it from your computer.
+2. Open the APK from Files or Downloads. If Android asks, allow installation from that browser or file manager, then tap **Install**.
+3. Open **PDF Probe**, select a document and choose a tool. The PDF/Word engines and all ten OCR language models are included. **Download** opens Android's save picker; **Share file** opens its share sheet.
+
+Keep Android System WebView current. Real-phone picker, offline OCR, printing and low-memory checks are still required. A future APK signed with a different key may require uninstalling this test build, which removes its saved drafts. [Build / signing instructions](docs/ANDROID.md) / [OCR limitations](docs/OCR-RELEASE.md)
+
+## Documentation
+
+| Task | Open |
+| --- | --- |
+| See all tools and supported formats | [Feature inventory](docs/FEATURE-INVENTORY.md) / [Capability matrix](docs/CAPABILITIES.md) |
+| Install or build a desktop app | [Desktop guide](docs/DESKTOP.md) |
+| Build, sign or test an Android APK | [Android guide](docs/ANDROID.md) |
+| Understand OCR behavior and limits | [OCR release notes](docs/OCR-RELEASE.md) |
+| Run checks or prepare a release | [Quality guide](docs/QUALITY.md) / [Release checklist](docs/RELEASE.md) |
+| Understand the code or contribute | [Architecture](ARCHITECTURE.md) / [Contributing](CONTRIBUTING.md) / [Roadmap](ROADMAP.md) |
+| Read privacy, security and licensing details | [Privacy](PRIVACY.md) / [Security](SECURITY.md) / [Third-party notices](THIRD_PARTY_NOTICES.md) / [License](LICENSE) |
+
+## Developer setup
 
 For standalone Windows, macOS and Linux downloads and build instructions,
 see [Desktop app](docs/DESKTOP.md). Desktop packages include the runtime and
@@ -55,6 +77,14 @@ Run the built app with `npm run preview`. To exercise offline support, open the 
 
 Page-copy tools work on static, unencrypted PDFs and may omit document-level structure. PDF to TXT extracts selectable text. Crop changes the visible page boundary. See the [capability matrix](docs/CAPABILITIES.md).
 
+## Recognize scans with OCR
+
+Choose **OCR & scans** to make a searchable PDF, convert a scanned PDF or JPG/PNG into editable Word paragraphs or text, or extract candidate tables and layout. Select one to three recognition languages. English, Hindi, Spanish, French, German, Arabic, simplified Chinese, Tamil, Telugu and Bengali are bundled for offline desktop use. The browser downloads engine assets from its own host and caches assets used for later offline sessions.
+
+Quarter-turn rotation, automatic straightening of small scan tilts, and optional grayscale/contrast cleanup run before recognition. Searchable PDFs are rebuilt from page images and a hidden text layer; original forms, annotations, metadata and digital text are flattened or omitted. Word output contains editable paragraphs rather than an exact reconstruction. Table export is a ZIP with candidate TSV tables, recognized text and a layout JSON containing word bounds and confidence. Complex tables and reading order may be missed. Review all OCR results, especially numbers and non-Latin text. PDFs must be unencrypted. Pages are processed sequentially at up to 216 DPI with a 12-megapixel render limit.
+
+This is a release candidate. See [OCR release notes and checks](docs/OCR-RELEASE.md) for qualification and known limits.
+
 ## Edit a PDF
 
 Open Editor and choose a PDF. Select a page and a position, then add text, a rectangle, an area highlight or a typed electronic signature. Undo and redo apply to staged marks. Create and download the edited copy. The original page contents remain in the file. Typed signatures add a visible mark and carry no certificate.
@@ -74,6 +104,8 @@ Deploy `dist/` to a dedicated static HTTPS origin at the domain root. Configure 
 The manual Pages workflow expects the `production` environment, `CLOUDFLARE_PAGES_PROJECT` and `PDF_PROBE_ORIGIN` repository variables, and `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` secrets. It adds the repository link automatically. For other hosts, provide `VITE_PDF_PROBE_REPOSITORY` at build time. See the [release checklist](docs/RELEASE.md).
 
 ## Phones and tablets
+
+The [Android test APK](#android-apk) bundles the document engines and ten OCR languages for offline use, with native file saving, sharing and printing. For building, signing and qualification details, see the [Android guide](docs/ANDROID.md).
 
 Use the website directly in Safari on iPhone and iPad or Chrome on Android. Open **Install app** in the footer for home-screen instructions. On supported browsers, **Share file** opens the system share sheet for a generated file. **Download** stays available.
 

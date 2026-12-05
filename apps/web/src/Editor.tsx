@@ -6,6 +6,7 @@ import type { PdfMark } from '../../../packages/operation-registry/index'
 import { submit } from '../../../packages/worker-runtime/client'
 import { Upload } from './Upload'
 import { ShareOutput } from './ShareOutput'
+import { DownloadOutput } from './DownloadOutput'
 import './editor.css'
 
 const Preview = lazy(() => import('./Preview'))
@@ -137,7 +138,7 @@ export default function Editor({ initialFile, onSuccess }: { initialFile?: File;
         <div className="editor-history">
           <button type="button" className="button primary" disabled={!marks.length || !!status} onClick={() => void save()}>Create edited PDF</button>
           {status && <button type="button" className="button outline" onClick={() => work.current?.cancel()}>Cancel</button>}
-          {url && output && <a className="button primary" href={url} download="edited.pdf"><Download size={17} /> Download PDF</a>}
+          {url && output && <DownloadOutput file={shareFile} className="button primary" href={url} download="edited.pdf"><Download size={17} /> Download PDF</DownloadOutput>}
           {output && <ShareOutput key={url} file={shareFile} />}
         </div>
         {status && <p role="status" className="hint">{status}</p>}

@@ -1,0 +1,7 @@
+{
+  "appId": "org.pdfprobe.mobile",
+  "appName": "PDF Probe",
+  "webDir": "dist",
+  "server": { "androidScheme": "https" },
+  "android": { "allowMixedContent": false, "webContentsDebuggingEnabled": false }
+}

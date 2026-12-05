@@ -9,6 +9,8 @@ PDF Probe uses Apache-2.0 for project code. This permits commercial and personal
 | [Lucide](https://github.com/lucide-icons/lucide) | ISC | Icons, with upstream Feather attribution |
 | [Cantoo pdf-lib](https://github.com/cantoo-scribe/pdf-lib) | MIT | PDF manipulation and generation |
 | [PDF.js](https://github.com/mozilla/pdf.js) | Apache-2.0 | Rendering and text extraction |
+| [Tesseract.js](https://github.com/naptha/tesseract.js) and [Tesseract.js core](https://github.com/naptha/tesseract.js-core) | Apache-2.0 | Local WebAssembly OCR and searchable PDF creation |
+| [Tesseract language data packages](https://github.com/naptha/tessdata) | MIT package metadata; upstream trained data retains its Apache-2.0 terms | Bundled eng, hin, spa, fra, deu, ara, chi_sim, tam, tel and ben trained data |
 | [fflate](https://github.com/101arrowz/fflate) | MIT | ZIP output |
 | [ooxml-pages](https://github.com/Kai-Jungsthoefel/ooxml-pages) and [zip.js](https://github.com/gildas-lormeau/zip.js) | MIT and BSD-3-Clause, respectively | Browser DOCX pagination and archive reading |
 

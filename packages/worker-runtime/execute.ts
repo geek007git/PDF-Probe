@@ -16,13 +16,17 @@ export async function execute(request: Request, progress: Progress = () => {}): 
   if (!params.success) throw new JobError('input', params.error.issues[0]?.message ?? 'Check your settings.')
   progress('Checking files')
   for (const file of request.files) {
-    if (!(file instanceof Blob) || !hasSignature(new Uint8Array(await file.slice(0, 1024).arrayBuffer()), tool.input)) {
+    const header = file instanceof Blob ? new Uint8Array(await file.slice(0, 1024).arrayBuffer()) : new Uint8Array()
+    const valid = tool.input === 'scan' ? (['pdf', 'jpg', 'png'] as const).some(format => hasSignature(header, format)) : hasSignature(header, tool.input)
+    if (!(file instanceof Blob) || !valid) {
       throw new JobError('input', `Choose a valid ${tool.input.toUpperCase()} file.`)
     }
   }
   progress('Processing locally')
   const options = params.data as Record<string, unknown>
-  const payload = tool.engine === 'pdfjs'
+  const payload = tool.engine === 'ocr'
+    ? await (await import('../ocr-engine/recognize.ts')).recognizeScans(request.id, request.files, options, progress, !request.uncompressedOcrAssets)
+    : tool.engine === 'pdfjs'
     ? await (await import('../pdf-engine/render.worker-engine.ts')).renderOperation(request.id, request.files, options, progress)
     : await (await import('../pdf-engine/mutate.ts')).mutate(request.id, request.files, options, progress)
 

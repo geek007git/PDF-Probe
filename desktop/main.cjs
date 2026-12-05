@@ -8,7 +8,7 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: {
 } }])
 
 const origin = 'app://pdf-probe'
-const csp = "default-src 'none'; script-src 'self'; style-src 'self'; worker-src 'self' blob:; connect-src 'self' blob:; img-src 'self' blob: data:; font-src 'self' blob: data:; manifest-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'none'"
+const csp = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; worker-src 'self' blob:; connect-src 'self' blob:; img-src 'self' blob: data:; font-src 'self' blob: data:; manifest-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'none'"
 let window
 
 async function createWindow() {

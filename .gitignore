@@ -4,3 +4,6 @@ releases/
 .test-output/
 .env*
 *.local
+.android-tools/
+
+tmp/

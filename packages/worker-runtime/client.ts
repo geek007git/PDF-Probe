@@ -1,4 +1,5 @@
 import type { Progress, Request, Response, Result } from './protocol.ts'
+import { Capacitor } from '@capacitor/core'
 
 type Entry = {
   request: Request
@@ -37,7 +38,8 @@ function advance() {
       else entry.reject(new Error(data.message))
       finish(entry)
     }
-    worker.postMessage(entry.request)
+    // Android's asset packager expands .gz files and removes their suffix.
+    worker.postMessage({ ...entry.request, uncompressedOcrAssets: Capacitor.getPlatform() === 'android' })
   } catch {
     entry.reject(new Error('This browser could not start the processing engine.'))
     finish(entry)

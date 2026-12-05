@@ -35,7 +35,7 @@ class WorkerCanvasFactory {
   }
 }
 
-async function readDocument<T>(data: ArrayBuffer, read: (pdf: PDFDocumentProxy) => Promise<T>): Promise<T> {
+export async function readDocument<T>(data: ArrayBuffer, read: (pdf: PDFDocumentProxy) => Promise<T>): Promise<T> {
   GlobalWorkerOptions.workerPort = null
   const task = getDocument({
     data, enableXfa: false,

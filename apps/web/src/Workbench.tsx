@@ -6,9 +6,11 @@ import { submit } from '../../../packages/worker-runtime/client'
 import type { Result } from '../../../packages/worker-runtime/protocol'
 import { Upload } from './Upload'
 import { ShareOutput } from './ShareOutput'
+import { DownloadOutput } from './DownloadOutput'
+import { ocrLanguages } from '../../../packages/ocr-engine/options'
 
 const Preview = lazy(() => import('./Preview'))
-const formats = { pdf: '.pdf', jpg: '.jpg,.jpeg', png: '.png', zip: '.zip', txt: '.txt', docx: '.docx' }
+const formats = { pdf: '.pdf', jpg: '.jpg,.jpeg', png: '.png', zip: '.zip', txt: '.txt', docx: '.docx', scan: '.pdf,.jpg,.jpeg,.png' }
 function size(bytes: number) {
   return bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1048576).toFixed(2)} MB`
 }
@@ -104,6 +106,17 @@ export default function Workbench({ id, initialFiles, onSuccess }: { id: Operati
           {preview && <Suspense fallback={<p role="status">Loading preview…</p>}><Preview file={files[0]} organise={id === 'organise-pdf'} order={String(options.pages ?? '')} onOrder={pages => setOptions({ pages })} /></Suspense>}
         </div>}
         <div className="settings">
+          {tool.input === 'scan' && <>
+            <label>Recognition languages (choose up to 3)<select multiple value={(options.languages as string[] | undefined) ?? ['eng']} onChange={event => setOptions({ ...options, languages: Array.from(event.target.selectedOptions, option => option.value) })}>
+              {Object.entries(ocrLanguages).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+            </select><small>Use Ctrl or Command to select multiple languages. All ten language models are bundled for offline use.</small></label>
+            <label>Rotate scans clockwise<select value={String(options.rotation ?? 0)} onChange={event => setOptions({ ...options, rotation: event.target.value })}>
+              <option value="0">No rotation</option><option value="90">90 degrees</option><option value="180">180 degrees</option><option value="270">270 degrees</option>
+            </select></label>
+            <label className="compare-option"><input type="checkbox" checked={options.deskew !== false} onChange={event => setOptions({ ...options, deskew: event.target.checked })} /> Automatically straighten small scan tilts</label>
+            <label className="compare-option"><input type="checkbox" checked={options.cleanup === true} onChange={event => setOptions({ ...options, cleanup: event.target.checked })} /> Clean scan background (grayscale and contrast)</label>
+            <p className="hint">OCR can make mistakes. Review names, numbers and tables. Searchable PDFs are rebuilt from scan images; forms, annotations and original digital text are flattened. Word output contains editable paragraphs. Table and layout detection is approximate and does not recreate complex formatting.</p>
+          </>}
           {pageTools.includes(id) && <label>{id === 'organise-pdf' ? 'Page order' : 'Pages'}<input aria-describedby="page-hint" value={String(options.pages ?? '')} onChange={event => setOptions({ pages: event.target.value })} placeholder="e.g. 1, 3–5" /><small id="page-hint">Use commas and hyphens. Example: 1, 3-5.</small></label>}
           {id === 'rotate-pdf' && <label>Clockwise rotation<select value={String(options.angle)} onChange={event => setOptions({ angle: event.target.value })}><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select></label>}
           {id === 'crop-pdf' && <label>Trim per edge (points)<input type="number" min="0.1" step="0.1" value={String(options.margin)} onChange={event => setOptions({ margin: event.target.value })} /><small>Cropping changes the visible area. Hidden content remains in the file.</small></label>}
@@ -142,7 +155,7 @@ export default function Workbench({ id, initialFiles, onSuccess }: { id: Operati
         <p>{result.detail ?? 'Output verified.'} · {size(result.file.bytes.length)} · {(result.elapsed / 1000).toFixed(2)} s</p>
         {result.compression && <p>{size(result.compression.input)} to {size(result.compression.output)} · {((1 - result.compression.output / result.compression.input) * 100).toFixed(1)}% smaller</p>}
         <div className="result-actions">
-          {url && <a ref={download} className="button primary" href={url} download={result.file.name}><Download size={18} /> Download {result.file.format.toUpperCase()}</a>}
+          {url && <DownloadOutput ref={download} file={shareFile} className="button primary" href={url} download={result.file.name}><Download size={18} /> Download {result.file.format.toUpperCase()}</DownloadOutput>}
           <ShareOutput key={url} file={shareFile} />
           <button type="button" className="button outline" onClick={() => { setFiles([]); setResult(undefined); setError(''); if (pageTools.includes(id)) setOptions({ pages: '' }) }}>Start over</button>
         </div>

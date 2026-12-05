@@ -11,6 +11,7 @@ import type { WordOutput, WordRequest, WordResponse } from '../../../packages/wr
 import type { NewWordStory } from '../../../packages/writer-engine/word-stories'
 import { Upload } from './Upload'
 import { ShareOutput } from './ShareOutput'
+import { DownloadOutput } from './DownloadOutput'
 import WordDocumentPreview from './WordDocumentPreview'
 import { WordHeadersFooters } from './WordHeadersFooters'
 import { WordPageLayout } from './WordPageLayout'
@@ -271,7 +272,7 @@ export default function WordFidelity() {
         <button type="button" className="button outline" disabled={!!busy} onClick={togglePreview} aria-controls="word-preview-dock">
           <Eye size={17} />{previewFile ? 'Close page preview' : 'Preview pages'}
         </button>
-        {exported && url ? <a className="button primary" href={url} download={exported.name}><Download size={18} /> Download DOCX</a> :
+        {exported && url ? <DownloadOutput file={exported} className="button primary" href={url} download={exported.name}><Download size={18} /> Download DOCX</DownloadOutput> :
           <button type="button" className="button primary" disabled={!!busy} onClick={() => prepare()}>
             <Download size={17} />{editCount ? 'Prepare edited copy' : 'Prepare original copy'}
           </button>}
