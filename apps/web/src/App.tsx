@@ -10,6 +10,7 @@ import { readPreference, writePreference } from './preferences'
 import { Upload as FilePicker } from './Upload'
 import { routeFromPath } from '../../../packages/operation-registry/routes'
 import { updateSystemBars } from './native'
+import { UpdateNotice } from './UpdatePrompt'
 
 const Workbench = lazy(() => import('./Workbench'))
 const Viewer = lazy(() => import('./Viewer'))
@@ -229,7 +230,8 @@ export function App() {
         <a className="back" href="/#tools"><ArrowLeft size={17} /> All tools</a>
         <h1>PDF viewer</h1><p>Open and read a PDF privately in your browser.</p>
         <Suspense fallback={<p role="status">Opening viewer…</p>}><Viewer initialFile={files[0]} onEdit={file => {
-          history.pushState(null, '', '/edit-pdf')
+          // Replaces the open viewer's history entry: Back from the editor returns to the viewer page.
+          history.replaceState(null, '', '/edit-pdf')
           setFiles([file])
           setRoute('edit-pdf')
           window.scrollTo(0, 0)
@@ -241,7 +243,8 @@ export function App() {
       {!!route && !tool && !['viewer', 'writer', 'word-fidelity', 'install'].includes(route) && <section className="wrap tool-page"><h1>Page unavailable</h1><p>Browse the available PDF tools.</p><a href="/#tools">All tools</a></section>}
       <section className="wrap privacy" id="privacy"><span className="privacy-icon"><LockKeyhole size={24} /></span><div><h2>Your files stay yours.</h2><p>PDF Probe processes documents in your browser. There’s no account, file upload or tracking.</p></div></section>
     </main>
-    <footer><div className="wrap footer"><Brand /><p>Every document. Every device. Everyone.</p><a href="/install">Install app</a><a href="/#privacy">Privacy</a>{import.meta.env.VITE_PDF_PROBE_REPOSITORY && <a href={import.meta.env.VITE_PDF_PROBE_REPOSITORY}>GitHub</a>}<a href={import.meta.env.DEV ? '/THIRD_PARTY_NOTICES.md' : '/licenses.txt'}>Open-source licences</a></div></footer>
+    <UpdateNotice />
+    <footer><div className="wrap footer"><Brand /><p>Every document. Every device. Everyone.</p><a href="/install">Install &amp; updates</a><a href="/#privacy">Privacy</a>{import.meta.env.VITE_PDF_PROBE_REPOSITORY && <a href={import.meta.env.VITE_PDF_PROBE_REPOSITORY}>GitHub</a>}<a href={import.meta.env.DEV ? '/THIRD_PARTY_NOTICES.md' : '/licenses.txt'}>Open-source licences</a></div></footer>
     <nav className="mobile-nav" aria-label="Mobile navigation">
       <a href="/#tools" aria-current={!route || (tool && route !== 'edit-pdf') ? 'page' : undefined}><span><Grid2X2 size={22} /></span>Tools</a>
       <a href="/viewer" aria-current={route === 'viewer' ? 'page' : undefined}><span><BookOpen size={22} /></span>Viewer</a>

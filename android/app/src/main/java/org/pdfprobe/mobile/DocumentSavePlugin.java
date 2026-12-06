@@ -21,6 +21,26 @@ import java.io.OutputStream;
 
 @CapacitorPlugin(name = "DocumentSave")
 public class DocumentSavePlugin extends Plugin {
+    private static final String RELEASE_DOWNLOADS = "https://github.com/geek007git/PDF-Probe/releases/download/";
+
+    /** Opens a PDF Probe release download in the browser, which saves the APK and offers to install it. */
+    @PluginMethod
+    public void openDownload(PluginCall call) {
+        String url = call.getString("url", "");
+        if (url == null || !url.startsWith(RELEASE_DOWNLOADS) || !url.endsWith(".apk") || url.contains("..")) {
+            call.reject("Only PDF Probe release downloads can be opened.");
+            return;
+        }
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getActivity().startActivity(intent);
+            call.resolve();
+        } catch (Exception error) {
+            call.reject("No browser is available to download the update.", error);
+        }
+    }
+
     @PluginMethod
     public void print(PluginCall call) {
         getActivity().runOnUiThread(() -> {

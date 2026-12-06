@@ -69,7 +69,7 @@ export function visualWord(pages: VisualPage[]) {
 
 export function editableWord(pages: TextPage[]) {
   if (!pages.some(page => page.text.trim())) {
-    throw new JobError('unsupported', 'No selectable text was found. Use Preserve layout for an image-based Word copy.')
+    throw new JobError('unsupported', 'No selectable text was found. For scanned pages use OCR & scans → Scan to Word.')
   }
   const margin = (page: TextPage) => Math.min(1080, Math.floor(Math.min(page.width, page.height) / 8))
   let body = ''

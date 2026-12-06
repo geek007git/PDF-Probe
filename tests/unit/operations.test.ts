@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { PDFDocument, PDFName, PDFRawStream, decodePDFRawStream } from '@cantoo/pdf-lib'
+import { PDFDocument, PDFName, PDFRawStream, PDFString, decodePDFRawStream } from '@cantoo/pdf-lib'
 import { unzipSync } from 'fflate'
 import { execute } from '../../packages/worker-runtime/execute.ts'
 import { pageIndices } from '../../packages/pdf-engine/input.ts'
@@ -220,4 +220,70 @@ test('rejects forged, malformed and interactive PDFs and prevents empty page out
   await assert.rejects(execute({ id: 'remove-pages', files: [source], options: { pages: '1-3' } }), /at least one/)
   assert.deepEqual(pageIndices('3, 1-2, 3', 3), [2, 0, 1, 2])
   for (const pages of ['0', '3-1', '1,,3', '1-1000000']) assert.throws(() => pageIndices(pages, 3))
+})
+
+test('PDF Editor embeds a picture placed on several pages only once', async () => {
+  const data = new Uint8Array(png)
+  const marks = [1, 2, 3].map(page => ({ kind: 'image', page, x: 0.1, y: 0.1, width: 0.2, height: 0.1, format: 'png', data }))
+  const { file } = await execute({ id: 'edit-pdf', files: [source], options: { marks } })
+  const pdf = await PDFDocument.load(file.bytes)
+  const images = pdf.context.enumerateIndirectObjects().filter(([, object]) => object instanceof PDFRawStream && object.dict.get(PDFName.of('Subtype')) === PDFName.of('Image'))
+  const before = (await PDFDocument.load(input)).context.enumerateIndirectObjects().filter(([, object]) => object instanceof PDFRawStream && object.dict.get(PDFName.of('Subtype')) === PDFName.of('Image'))
+  assert.equal(images.length - before.length, 1)
+})
+
+test('PDF Editor page plan reorders, rotates, duplicates, adds blank pages and removes deleted pages completely', async () => {
+  const pages = [
+    { source: 3, rotate: 90 }, { source: 1, rotate: 0 }, { source: null, rotate: 0, width: 300, height: 400 }, { source: 1, rotate: 180 },
+  ]
+  const marks = [{ kind: 'shape', page: 3, shape: 'rect', x: 0.1, y: 0.1, width: 0.5, height: 0.2, fill: '#ff0000', stroke: null, strokeWidth: 0, opacity: 1, multiply: false }]
+  const { file } = await execute({ id: 'edit-pdf', files: [source], options: { pages, marks } })
+  const pdf = await PDFDocument.load(file.bytes)
+  const summary = pdf.getPages().map(page => [Math.round(page.getWidth()), Math.round(page.getHeight()), page.getRotation().angle])
+  assert.deepEqual(summary, [[440, 530, 90], [360, 480, 0], [300, 400, 0], [360, 480, 180]])
+  // "Beta" (page 2, deleted) must not survive anywhere in the file, while the others do.
+  const text = pdf.context.enumerateIndirectObjects().filter(([, object]) => object instanceof PDFRawStream)
+    .map(([, object]) => { try { return Buffer.from(decodePDFRawStream(object as PDFRawStream).decode()).toString('latin1') } catch { return '' } }).join('\n').toLowerCase()
+  assert.ok(!text.includes(Buffer.from('Beta').toString('hex')), 'deleted page content remains')
+  assert.ok(text.includes(Buffer.from('Gamma').toString('hex')))
+  assert.match((await descriptions(file.bytes))[2].content, /1 0 0 rg/) // the red box on the new blank page
+  // Deleting only (no pages added) must also give the right page count.
+  const removed = await execute({ id: 'edit-pdf', files: [source], options: { pages: [{ source: 1, rotate: 0 }, { source: 3, rotate: 0 }] } })
+  assert.equal((await PDFDocument.load(removed.file.bytes)).getPageCount(), 2)
+  await assert.rejects(execute({ id: 'edit-pdf', files: [source], options: { pages: [] } }), /at least one page/)
+  await assert.rejects(execute({ id: 'edit-pdf', files: [source], options: {} }), /Make a change/)
+})
+
+test('PDF Editor fills form fields and refuses signed PDFs', async () => {
+  const form = await PDFDocument.create()
+  const page = form.addPage([400, 400])
+  const fields = form.getForm()
+  fields.createTextField('person.name').addToPage(page, { x: 20, y: 340, width: 200, height: 24 })
+  fields.createTextField('note').addToPage(page, { x: 20, y: 300, width: 200, height: 24 })
+  fields.createCheckBox('agree').addToPage(page, { x: 20, y: 260, width: 16, height: 16 })
+  const dropdown = fields.createDropdown('city')
+  dropdown.addOptions(['Delhi', 'Chennai'])
+  dropdown.addToPage(page, { x: 20, y: 220, width: 120, height: 24 })
+  const radio = fields.createRadioGroup('size')
+  radio.addOptionToPage('small', page, { x: 20, y: 180, width: 14, height: 14 })
+  radio.addOptionToPage('large', page, { x: 60, y: 180, width: 14, height: 14 })
+  const values = [
+    { name: 'person.name', value: 'Ada Lovelace' }, { name: 'note', value: 'नमस्ते' }, { name: 'agree', value: true },
+    { name: 'city', value: 'Chennai' }, { name: 'size', value: 'large' },
+  ]
+  const { file } = await execute({ id: 'edit-pdf', files: [asBlob(await form.save())], options: { fields: values } })
+  const filled = (await PDFDocument.load(file.bytes)).getForm()
+  assert.equal(filled.getTextField('person.name').getText(), 'Ada Lovelace')
+  assert.equal(filled.getTextField('note').getText(), 'नमस्ते')
+  assert.equal(filled.getCheckBox('agree').isChecked(), true)
+  assert.deepEqual(filled.getDropdown('city').getSelected(), ['Chennai'])
+  assert.equal(filled.getRadioGroup('size').getSelected(), 'large')
+  // Hindi cannot be drawn with the standard font: PDF readers are asked to draw the value.
+  assert.equal(filled.acroForm.dict.get(PDFName.of('NeedAppearances'))?.toString(), 'true')
+
+  const signed = await PDFDocument.create()
+  signed.addPage()
+  const signature = signed.context.register(signed.context.obj({ FT: 'Sig', T: PDFString.of('Signature1'), V: signed.context.obj({ Type: 'Sig' }) }))
+  signed.catalog.set(PDFName.of('AcroForm'), signed.context.obj({ Fields: [signature] }))
+  await assert.rejects(execute({ id: 'edit-pdf', files: [asBlob(await signed.save())], options: { fields: [{ name: 'x', value: 'y' }] } }), /digitally signed/)
 })

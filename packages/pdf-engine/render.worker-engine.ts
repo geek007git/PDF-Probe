@@ -6,6 +6,9 @@ import { compareText } from './compare.ts'
 import { changedPixels } from './visual-diff.ts'
 import { decodedPageText } from './text.ts'
 import { editableWord, visualWord, wordPageDimensions } from '../writer-engine/pdf-docx.ts'
+import { flowWord } from '../writer-engine/flow-docx.ts'
+import { pdfToFlow } from './word-flow.ts'
+import type { JpegEncoder, Renderer } from './word-flow.ts'
 import type { PDFDocumentProxy, PDFPageProxy, PageViewport } from 'pdfjs-dist'
 import type { OperationId } from '../operation-registry/index.ts'
 import type { Output, Payload, Progress } from '../worker-runtime/protocol.ts'
@@ -35,10 +38,12 @@ class WorkerCanvasFactory {
   }
 }
 
-export async function readDocument<T>(data: ArrayBuffer, read: (pdf: PDFDocumentProxy) => Promise<T>): Promise<T> {
+export async function readDocument<T>(data: ArrayBuffer, read: (pdf: PDFDocumentProxy) => Promise<T>, analyse = false): Promise<T> {
   GlobalWorkerOptions.workerPort = null
   const task = getDocument({
     data, enableXfa: false,
+    // Layout analysis needs font names and raw image pixels.
+    ...(analyse ? { fontExtraProperties: true, isOffscreenCanvasSupported: false } : {}),
     disableFontFace: true, useSystemFonts: false, useWasm: false, stopAtErrors: true,
     canvasMaxAreaInBytes: 96_000_000,
     standardFontDataUrl: new URL(pdfAssets + 'standard_fonts/', self.location.origin).href,
@@ -77,7 +82,39 @@ function textOutput(name: string, text: string, detail?: string): Payload {
   return { files: [{ name, format: 'txt', bytes: new TextEncoder().encode(text) }], detail }
 }
 
+const renderPixels: Renderer = async (page, scale) => {
+  if (typeof OffscreenCanvas !== 'function') return null
+  const viewport = page.getViewport({ scale })
+  const factory = new WorkerCanvasFactory()
+  const surface = factory.create(Math.ceil(viewport.width), Math.ceil(viewport.height))
+  try {
+    await page.render({ canvas: null, canvasContext: surface.context as unknown as CanvasRenderingContext2D, viewport, background: '#ffffff' }).promise
+    const { data, width, height } = surface.context.getImageData(0, 0, surface.canvas.width, surface.canvas.height)
+    return { data, width, height }
+  } finally { factory.destroy(surface) }
+}
+const encodeJpeg: JpegEncoder = async (data, width, height) => {
+  if (typeof OffscreenCanvas !== 'function') return null
+  const canvas = new OffscreenCanvas(width, height)
+  const context = canvas.getContext('2d')
+  if (!context) return null
+  context.putImageData(new ImageData(new Uint8ClampedArray(data), width, height), 0, 0)
+  const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.9 })
+  canvas.width = canvas.height = 0
+  return new Uint8Array(await blob.arrayBuffer())
+}
+
 async function pdfToWord(pdf: PDFDocumentProxy, mode: unknown, dpi: number, progress: Progress): Promise<Payload> {
+  if (mode === 'document') {
+    const flow = await pdfToFlow(pdf, (page, total) => progress('Reading text, fonts, tables and images', page, total), renderPixels, encodeJpeg)
+    if (!flow.text && !flow.media.length) throw new JobError('unsupported', 'This PDF has no text or images to convert. Use OCR & scans → Word for scanned pages.')
+    progress('Building Word document')
+    const notes = [`${pdf.numPages} ${pdf.numPages === 1 ? 'page' : 'pages'} of editable text`]
+    if (flow.media.length) notes.push(`${flow.media.length} ${flow.media.length === 1 ? 'image' : 'images'}`)
+    if (flow.scanned) notes.push(`${flow.scanned} scanned ${flow.scanned === 1 ? 'page has' : 'pages have'} no text: use OCR & scans → Word to make it editable`)
+    if (flow.garbled) notes.push('some text in this PDF has no readable character mapping and may look wrong: try OCR & scans → Word')
+    return { files: [{ name: 'pdf-document.docx', format: 'docx', bytes: flowWord(flow) }], detail: notes.join(' · ') }
+  }
   if (mode === 'editable') {
     const text = []
     for (let number = 1; number <= pdf.numPages; number++) {
@@ -93,7 +130,7 @@ async function pdfToWord(pdf: PDFDocumentProxy, mode: unknown, dpi: number, prog
       detail: `Editable text from ${pdf.numPages} PDF pages` }
   }
   if (typeof OffscreenCanvas !== 'function') {
-    throw new JobError('unsupported', 'Preserve layout requires a browser with worker canvas support. Editable text is available.')
+    throw new JobError('unsupported', 'Page pictures need a browser with worker canvas support. Choose Editable Word document instead.')
   }
   const images = []
   const factory = new WorkerCanvasFactory()
@@ -197,7 +234,7 @@ export async function renderOperation(id: OperationId, inputs: readonly Blob[], 
     return comparePdf(inputs, options.includeText === true, options.visuals === true, progress)
   }
   const input = await inputs[0].arrayBuffer()
-  if (id === 'pdf-to-word') return readDocument(input, pdf => pdfToWord(pdf, options.mode, Number(options.dpi), progress))
+  if (id === 'pdf-to-word') return readDocument(input, pdf => pdfToWord(pdf, options.mode, Number(options.dpi), progress), options.mode === 'document')
   if (id === 'pdf-to-txt') {
     const pages = await readDocument(input, pdf => extractText(pdf, 'Extracting text', progress))
     if (!pages.some(Boolean)) throw new JobError('unsupported', 'No selectable text was found. Scanned pages need OCR.')

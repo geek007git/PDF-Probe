@@ -37,7 +37,7 @@ for (const profile of ['iPhone 13', 'Pixel 7']) {
       const page = await context.newPage()
       await page.goto(base)
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
-      await page.getByRole('link', { name: 'Install app' }).tap()
+      await page.getByRole('link', { name: 'Install & updates' }).tap()
       await page.getByRole('heading', { name: 'iPhone and iPad' }).waitFor()
       assert.match(await page.locator('main').innerText(), /Add to Home Screen/)
       assert.match(await page.locator('main').innerText(), /Install and create shortcut/)

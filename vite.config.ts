@@ -8,7 +8,10 @@ const headers = {
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
 }
 
+const { version } = JSON.parse(await readFile('package.json', 'utf8')) as { version: string }
+
 export default defineConfig({
+  define: { __APP_VERSION__: JSON.stringify(version) },
   plugins: [{
     name: 'local-ocr-development-assets',
     configureServer(server) {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode, Ref } from 'react'
-import { TextLayer } from 'pdfjs-dist/legacy/build/pdf.mjs'
+import { AnnotationMode, TextLayer } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist'
 import './pdf-pages.css'
 
@@ -9,19 +9,29 @@ export type PageSize = { width: number; height: number }
 export type FitMode = 'width' | 'page'
 export type PdfPagesState = { page: number; numPages: number; scale: number; percent: number; fit: FitMode | null }
 export type PageInfo = { width: number; height: number; scale: number }
+/**
+ * One displayed page: a page of the document (source, 1-based) or a blank page (source null, size in points),
+ * turned clockwise by rotate degrees. key identifies the sheet across reordering.
+ */
+export type Sheet = { key: number; source: number | null; rotate: number; width?: number; height?: number }
 export type PdfPagesHandle = {
   goToPage(page: number, fraction?: number): void
   zoomBy(factor: number, client?: { x: number; y: number }): void
   setZoom(mode: FitMode | number): void
   /** Scrolls so that a point given in page fractions is visible. */
   reveal(page: number, x: number, y: number): void
-  pageCanvas(page: number): HTMLCanvasElement | undefined
+  /** The drawn canvas of the sheet with this key (the page number when no sheets are given). */
+  pageCanvas(key: number): HTMLCanvasElement | undefined
   scroller(): HTMLDivElement | null
 }
 
 type Props = {
   document: PDFDocumentProxy
+  /** Pages to show, in order. Defaults to every page of the document. */
+  sheets?: Sheet[]
   rotation?: number
+  /** Leave form fields off the drawn page, for an overlay that shows them as live inputs. */
+  forms?: boolean
   textLayer?: boolean
   links?: boolean
   invert?: boolean
@@ -30,8 +40,10 @@ type Props = {
   ref?: Ref<PdfPagesHandle>
   onState?: (state: PdfPagesState) => void
   onTap?: () => void
-  onTextLayer?: (page: number, layer: TextLayer) => void
-  overlay?: (page: number, info: PageInfo) => ReactNode
+  /** Called with the layer once a page's text is ready, and with null when the page is released. */
+  onTextLayer?: (page: number, layer: TextLayer | null) => void
+  /** Content drawn over a page; receives the sheet key (the page number when no sheets are given). */
+  overlay?: (key: number, info: PageInfo) => ReactNode
   className?: string
 }
 
@@ -50,7 +62,9 @@ const MAX_SIDE = 8192
 type Slot = {
   canvas?: HTMLCanvasElement
   resolution: number
-  rotation: number
+  /** Which sheet and orientation the drawing shows. */
+  sig: string
+  source: number | null
   task?: RenderTask
   detail?: HTMLCanvasElement
   detailKey?: string
@@ -61,10 +75,15 @@ type Gesture = { scale: number; originX: number; originY: number; dx: number; dy
 type Anchor = { page: number; rx: number; ry: number; fx: number; fy: number }
 
 export default function PdfPages({
-  document, rotation = 0, textLayer = false, links = false, invert = false, doubleTapZoom = true,
+  document, sheets, rotation = 0, forms = false, textLayer = false, links = false, invert = false, doubleTapZoom = true,
   initialFit = 'width', ref, onState, onTap, onTextLayer, overlay, className = '',
 }: Props) {
-  const numPages = document.numPages
+  const docPages = document.numPages
+  const defaultSheets = useMemo<Sheet[]>(() => Array.from({ length: docPages }, (_, index) => ({ key: index + 1, source: index + 1, rotate: 0 })), [docPages])
+  const list = sheets ?? defaultSheets
+  const listRef = useRef(list)
+  listRef.current = list
+  const numPages = list.length
   const scrollerRef = useRef<HTMLDivElement>(null)
   const innerRef = useRef<HTMLDivElement>(null)
   const hosts = useRef(new Map<number, HTMLDivElement>())
@@ -75,6 +94,8 @@ export default function PdfPages({
   const [fit, setFit] = useState<FitMode | null>(initialFit)
   const [viewport, setViewport] = useState({ width: 0, height: 0 })
   const [current, setCurrent] = useState(1)
+  /** Pages that exist in the DOM: the visible ones plus a margin. Others are empty space. */
+  const [mounted, setMounted] = useState({ from: 1, to: 6 })
   const anchor = useRef<Anchor | null>(null)
   const gesture = useRef<Gesture | null>(null)
   const settleTimer = useRef(0)
@@ -97,20 +118,40 @@ export default function PdfPages({
     void (async () => {
       const first = await getPage(1)
       const view = (page: PDFPageProxy) => { const { width, height } = page.getViewport({ scale: 1, rotation: page.rotate }); return { width, height } }
-      const sizes = Array.from({ length: numPages }, () => view(first))
+      const sizes = Array.from({ length: docPages }, () => view(first))
       if (ended) return
       setBaseSizes([...sizes])
-      for (let number = 2; number <= numPages; number++) {
+      // Most documents use one page size: only lay out again when a page differs, in batches.
+      let changed = false
+      for (let number = 2; number <= docPages; number++) {
         const page = await getPage(number)
         if (ended) return
-        sizes[number - 1] = view(page)
-        if (number % 40 === 0 || number === numPages) setBaseSizes([...sizes])
+        const size = view(page)
+        if (size.width !== sizes[number - 1].width || size.height !== sizes[number - 1].height) { sizes[number - 1] = size; changed = true }
+        if (changed && (number % 40 === 0 || number === docPages)) {
+          // Keep the page at the top of the screen still while earlier pages change height.
+          if (!anchor.current && !gesture.current) anchor.current = anchorAt(0, 0)
+          setBaseSizes([...sizes])
+          changed = false
+        }
       }
     })().catch(() => {})
     return () => { ended = true }
-  }, [document, numPages, getPage])
+  }, [document, docPages, getPage])
 
-  const sizes = useMemo(() => baseSizes?.map(size => rotation % 180 ? { width: size.height, height: size.width } : size), [baseSizes, rotation])
+  const sizes = useMemo(() => baseSizes && list.map(sheet => {
+    const base = sheet.source ? baseSizes[sheet.source - 1] ?? baseSizes[0] : { width: sheet.width ?? 595, height: sheet.height ?? 842 }
+    return (rotation + sheet.rotate) % 180 ? { width: base.height, height: base.width } : base
+  }), [baseSizes, rotation, list])
+
+  /** Rotation for drawing display page n: the page's own, the view's and the sheet's. */
+  function turn(number: number, page: PDFPageProxy) {
+    return (((page.rotate + rotation + (listRef.current[number - 1]?.rotate ?? 0)) % 360) + 360) % 360
+  }
+  function sigOf(number: number) {
+    const sheet = listRef.current[number - 1]
+    return sheet ? `${sheet.key}:${sheet.source}:${(rotation + sheet.rotate) % 360}` : ''
+  }
 
   // Layout of every page in CSS pixels.
   const layout = useMemo(() => {
@@ -232,7 +273,7 @@ export default function PdfPages({
       if (top < scroller.scrollTop + 40 || top > scroller.scrollTop + scroller.clientHeight - 60) scroller.scrollTop = top - scroller.clientHeight / 3
       if (left < scroller.scrollLeft || left > scroller.scrollLeft + scroller.clientWidth - 20) scroller.scrollLeft = left - scroller.clientWidth / 2
     },
-    pageCanvas: page => slots.current.get(page)?.canvas,
+    pageCanvas: key => slots.current.get(listRef.current.findIndex(sheet => sheet.key === key) + 1)?.canvas,
     scroller: () => scrollerRef.current,
   }), [numPages, scale, zoomTo, fitScale])
 
@@ -243,21 +284,34 @@ export default function PdfPages({
 
   /* ---------- Rendering ---------- */
 
+  /** Index of the first page whose bottom edge is at or below y (binary search). */
+  function indexAt(pages: Array<{ top: number; height: number }>, y: number) {
+    let low = 0
+    let high = pages.length - 1
+    while (low < high) {
+      const middle = (low + high) >> 1
+      if (pages[middle].top + pages[middle].height < y) low = middle + 1; else high = middle
+    }
+    return low
+  }
+
   function visibleRange() {
     const scroller = scrollerRef.current
     const current = layoutRef.current
-    if (!scroller || !current) return { first: 1, last: 0, center: 1 }
+    if (!scroller || !current) return { first: 1, last: 0, center: 1, from: 1, to: 0 }
+    const pages = current.pages
+    const height = scroller.clientHeight
     const top = scroller.scrollTop
-    const bottom = top + scroller.clientHeight
-    let first = 0
-    while (first < current.pages.length - 1 && current.pages[first].top + current.pages[first].height < top) first++
-    let last = first
-    while (last < current.pages.length - 1 && current.pages[last + 1].top < bottom) last++
+    const bottom = top + height
+    const first = indexAt(pages, top)
+    let last = indexAt(pages, bottom)
+    if (last > first && pages[last].top >= bottom) last--
     // The page under the upper third of the screen counts as the current page.
-    const line = top + scroller.clientHeight / 3
-    let center = first
-    while (center < last && current.pages[center].top + current.pages[center].height + GAP / 2 < line) center++
-    return { first: first + 1, last: last + 1, center: center + 1 }
+    const center = Math.min(last, Math.max(first, indexAt(pages, top + height / 3 - GAP / 2)))
+    // Keep a screen's worth of pages mounted above and below, so fast scrolls and pinch-out show page outlines.
+    const from = Math.max(0, Math.min(first - 2, indexAt(pages, top - height)))
+    const to = Math.min(pages.length - 1, Math.max(last + 2, indexAt(pages, bottom + height)))
+    return { first: first + 1, last: last + 1, center: center + 1, from: from + 1, to: to + 1 }
   }
 
   function targetResolution(number: number) {
@@ -275,27 +329,46 @@ export default function PdfPages({
     slot.task?.cancel()
     if (slot.canvas) { slot.canvas.width = 0; slot.canvas.height = 0; slot.canvas.remove() }
     if (slot.detail) { slot.detail.width = 0; slot.detail.height = 0; slot.detail.remove() }
-    slot.text?.layer.cancel()
-    slot.text?.div.remove()
+    if (slot.text) {
+      slot.text.layer.cancel()
+      slot.text.div.remove()
+      callbacks.current.onTextLayer?.(number, null)
+    }
     slot.links?.remove()
     slots.current.delete(number)
-    void proxies.current.get(number)?.then(page => page.cleanup()).catch(() => {})
+    if (slot.source) void proxies.current.get(slot.source)?.then(page => page.cleanup()).catch(() => {})
   }
 
   async function renderMain(number: number, slot: Slot) {
     const host = hosts.current.get(number)
     const current = layoutRef.current
-    if (!host || !current) return
-    const page = await getPage(number)
+    const sheet = listRef.current[number - 1]
+    if (!host || !current || !sheet) return
     const box = current.pages[number - 1]
     const resolution = targetResolution(number)
-    const view = page.getViewport({ scale: 1, rotation: (page.rotate + rotation) % 360 })
-    const viewport = page.getViewport({ scale: (box.width / view.width) * resolution, rotation: (page.rotate + rotation) % 360 })
+    if (!sheet.source) {
+      // A blank page: a white surface, scaled by CSS.
+      const blank = window.document.createElement('canvas')
+      blank.className = 'pdf-canvas'
+      blank.width = 1
+      blank.height = 1
+      const context = blank.getContext('2d')
+      if (context) { context.fillStyle = '#ffffff'; context.fillRect(0, 0, 1, 1) }
+      if (slot.canvas) { slot.canvas.width = 0; slot.canvas.replaceWith(blank) } else host.prepend(blank)
+      slot.canvas = blank
+      slot.resolution = resolution * box.width
+      slot.sig = sigOf(number)
+      return
+    }
+    const page = await getPage(sheet.source)
+    const angle = turn(number, page)
+    const view = page.getViewport({ scale: 1, rotation: angle })
+    const viewport = page.getViewport({ scale: (box.width / view.width) * resolution, rotation: angle })
     const canvas = window.document.createElement('canvas')
     canvas.className = 'pdf-canvas'
     canvas.width = Math.max(1, Math.floor(viewport.width))
     canvas.height = Math.max(1, Math.floor(viewport.height))
-    const task = page.render({ canvas, viewport, background: '#ffffff' })
+    const task = page.render({ canvas, viewport, background: '#ffffff', annotationMode: forms ? AnnotationMode.ENABLE_FORMS : AnnotationMode.ENABLE })
     slot.task = task
     try {
       await task.promise
@@ -311,7 +384,7 @@ export default function PdfPages({
     if (slot.canvas) { slot.canvas.width = 0; slot.canvas.height = 0; slot.canvas.replaceWith(canvas) } else host.prepend(canvas)
     slot.canvas = canvas
     slot.resolution = resolution * box.width
-    slot.rotation = rotation
+    slot.sig = sigOf(number)
   }
 
   async function renderDetail(number: number, slot: Slot) {
@@ -328,23 +401,27 @@ export default function PdfPages({
     const x1 = Math.min(box.width, scroller.scrollLeft + scroller.clientWidth - left)
     const y1 = Math.min(box.height, scroller.scrollTop + scroller.clientHeight - box.top)
     if (x1 <= x0 || y1 <= y0) return
-    const key = `${box.width}:${rotation}:${Math.round(x0)}:${Math.round(y0)}:${Math.round(x1)}:${Math.round(y1)}`
+    const sheet = listRef.current[number - 1]
+    if (!sheet?.source) return
+    const key = `${box.width}:${sigOf(number)}:${Math.round(x0)}:${Math.round(y0)}:${Math.round(x1)}:${Math.round(y1)}`
     if (slot.detailKey === key) return
     let k = ratio
     const area = (x1 - x0) * (y1 - y0)
     if (area * k * k > MAX_CANVAS) k = Math.sqrt(MAX_CANVAS / area)
-    const page = await getPage(number)
-    const view = page.getViewport({ scale: 1, rotation: (page.rotate + rotation) % 360 })
+    const page = await getPage(sheet.source)
+    const angle = turn(number, page)
+    const view = page.getViewport({ scale: 1, rotation: angle })
     const pageScale = (box.width / view.width) * k
-    const viewport = page.getViewport({ scale: pageScale, rotation: (page.rotate + rotation) % 360, offsetX: -x0 * k, offsetY: -y0 * k })
+    const viewport = page.getViewport({ scale: pageScale, rotation: angle, offsetX: -x0 * k, offsetY: -y0 * k })
     const canvas = window.document.createElement('canvas')
     canvas.className = 'pdf-detail'
     canvas.width = Math.max(1, Math.ceil((x1 - x0) * k))
     canvas.height = Math.max(1, Math.ceil((y1 - y0) * k))
-    const task = page.render({ canvas, viewport, background: '#ffffff' })
+    const task = page.render({ canvas, viewport, background: '#ffffff', annotationMode: forms ? AnnotationMode.ENABLE_FORMS : AnnotationMode.ENABLE })
     slot.task = task
     try { await task.promise } catch (error) { canvas.width = 0; throw error } finally { if (slot.task === task) slot.task = undefined }
-    if (slots.current.get(number) !== slot || disposed.current || layoutRef.current !== current) { canvas.width = 0; return }
+    const now = layoutRef.current?.pages[number - 1]
+    if (slots.current.get(number) !== slot || disposed.current || !now || now.width !== box.width || now.height !== box.height) { canvas.width = 0; return }
     Object.assign(canvas.style, { left: `${x0 / box.width * 100}%`, top: `${y0 / box.height * 100}%`, width: `${(x1 - x0) / box.width * 100}%`, height: `${(y1 - y0) / box.height * 100}%` })
     dropDetail(slot)
     host.append(canvas)
@@ -360,13 +437,13 @@ export default function PdfPages({
 
   async function addTextLayer(number: number, slot: Slot) {
     const host = hosts.current.get(number)?.parentElement
-    if (!host || slot.text) return
-    const page = await getPage(number)
+    if (!host || slot.text || !slot.source) return
+    const page = await getPage(slot.source)
     const div = window.document.createElement('div')
     div.className = 'textLayer'
     const layer = new TextLayer({
       textContentSource: page.streamTextContent({ includeMarkedContent: true, disableNormalization: true }),
-      container: div, viewport: page.getViewport({ scale: 1, rotation: (page.rotate + rotation) % 360 }),
+      container: div, viewport: page.getViewport({ scale: 1, rotation: turn(number, page) }),
     })
     slot.text = { layer, div }
     host.append(div)
@@ -378,12 +455,12 @@ export default function PdfPages({
 
   async function addLinks(number: number, slot: Slot) {
     const host = hosts.current.get(number)?.parentElement
-    if (!host || slot.links) return
+    if (!host || slot.links || !slot.source) return
     const div = window.document.createElement('div')
     div.className = 'pdf-links'
     slot.links = div
-    const page = await getPage(number)
-    const view = page.getViewport({ scale: 1, rotation: (page.rotate + rotation) % 360 })
+    const page = await getPage(slot.source)
+    const view = page.getViewport({ scale: 1, rotation: turn(number, page) })
     const annotations = await page.getAnnotations({ intent: 'display' })
     for (const annotation of annotations) {
       if (annotation.subtype !== 'Link' || !Array.isArray(annotation.rect)) continue
@@ -409,7 +486,8 @@ export default function PdfPages({
             const dest = typeof annotation.dest === 'string' ? await document.getDestination(annotation.dest) : annotation.dest
             const target = Array.isArray(dest) ? dest[0] : null
             const index = typeof target === 'number' ? target : target && typeof target === 'object' ? await document.getPageIndex(target) : -1
-            if (index >= 0) jumpTo(index + 1)
+            const shown = listRef.current.findIndex(sheet => sheet.source === index + 1)
+            if (shown >= 0) jumpTo(shown + 1)
           })().catch(() => {})
         })
       } else continue
@@ -426,9 +504,10 @@ export default function PdfPages({
 
   const pump = useCallback(async () => {
     if (busy.current || gesture.current || disposed.current || !layoutRef.current) return
-    const { first, last, center } = visibleRange()
+    const { first, last, center, from, to } = visibleRange()
     if (last < first) return
     setCurrent(center)
+    setMounted(previous => previous.from === from && previous.to === to ? previous : { from, to })
     // Release pages far from view to bound memory.
     for (const number of [...slots.current.keys()]) if (number < first - 2 || number > last + 2) release(number)
     const order: number[] = []
@@ -436,10 +515,17 @@ export default function PdfPages({
     order.sort((a, b) => Math.abs(a - center) - Math.abs(b - center))
     for (const n of [last + 1, first - 1, last + 2]) if (n >= 1 && n <= numPages) order.push(n)
     for (const number of order) {
+      // Not in the DOM yet: the mounted-range effect pumps again after React adds it.
+      if (!hosts.current.has(number)) continue
       let slot = slots.current.get(number)
-      if (!slot) { slot = { resolution: 0, rotation }; slots.current.set(number, slot) }
+      // A page that was unmounted and mounted again lost its canvas and layers.
+      if (slot && slot.canvas && !slot.canvas.isConnected) { release(number); slot = undefined }
+      // The sheet shown at this position changed (pages reordered, rotated or replaced).
+      const sig = sigOf(number)
+      if (slot && slot.sig !== sig) { release(number); slot = undefined }
+      if (!slot) { slot = { resolution: 0, sig: '', source: listRef.current[number - 1]?.source ?? null }; slots.current.set(number, slot) }
       const wanted = targetResolution(number) * layoutRef.current.pages[number - 1].width
-      if (!slot.canvas || Math.abs(slot.resolution - wanted) > 1 || slot.rotation !== rotation) {
+      if (!slot.canvas || Math.abs(slot.resolution - wanted) > 1) {
         const token = {}
         busy.current = token
         let failed = false
@@ -447,7 +533,7 @@ export default function PdfPages({
         if (busy.current !== token) return
         busy.current = null
         // A failed page keeps its placeholder; continue with the others.
-        if (failed) { slot.resolution = wanted; slot.rotation = rotation; if (!slot.canvas) hosts.current.get(number)?.classList.add('pdf-failed') }
+        if (failed) { slot.resolution = wanted; slot.sig = sig; if (!slot.canvas) hosts.current.get(number)?.classList.add('pdf-failed') }
         pumpRef.current()
         return
       }
@@ -473,13 +559,25 @@ export default function PdfPages({
   }, [numPages, rotation, textLayer, links])
   pumpRef.current = () => { void pump() }
 
-  // Re-render on any layout change.
+  // On a layout change, redraw only pages whose size changed. Pages that only moved keep their drawing.
+  const previousLayout = useRef<typeof layout>(undefined)
   useEffect(() => {
     if (!layout) return
-    for (const slot of slots.current.values()) { slot.task?.cancel(); dropDetail(slot) }
-    busy.current = null
+    const before = previousLayout.current
+    previousLayout.current = layout
+    let cancelled = !before
+    for (const [number, slot] of slots.current) {
+      const a = before?.pages[number - 1]
+      const b = layout.pages[number - 1]
+      if (a && b && a.width === b.width && a.height === b.height) continue
+      if (slot.task) { slot.task.cancel(); cancelled = true }
+      dropDetail(slot)
+    }
+    if (cancelled) busy.current = null
     pumpRef.current()
   }, [layout])
+  // Newly mounted pages need drawing.
+  useEffect(() => { pumpRef.current() }, [mounted])
 
   // Rotation invalidates text and link layers.
   useEffect(() => () => {
@@ -625,12 +723,13 @@ export default function PdfPages({
     <div ref={innerRef} className="pdf-inner" style={layout ? {
       width: layout.width, height: layout.height, '--total-scale-factor': scale, '--scale-round-x': '1px', '--scale-round-y': '1px',
     } as React.CSSProperties : undefined}>
-      {layout && sizes?.map((size, index) => {
+      {layout && sizes?.slice(mounted.from - 1, Math.min(mounted.to, numPages)).map((size, offset) => {
+        const index = mounted.from - 1 + offset
         const box = layout.pages[index]
-        return <div key={index} className="pdf-page" role="group" aria-label={`Preview of page ${index + 1}`} data-page={index + 1}
+        return <div key={index + 1} className="pdf-page" role="group" aria-label={`Preview of page ${index + 1}`} data-page={index + 1}
           style={{ top: box.top, left: box.left, width: box.width, height: box.height }}>
           <div className="pdf-canvas-host" ref={element => { if (element) hosts.current.set(index + 1, element); else hosts.current.delete(index + 1) }} />
-          {overlay?.(index + 1, { width: size.width, height: size.height, scale })}
+          {overlay?.(list[index].key, { width: size.width, height: size.height, scale })}
         </div>
       })}
     </div>

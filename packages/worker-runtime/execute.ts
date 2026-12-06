@@ -43,7 +43,13 @@ export async function execute(request: Request, progress: Progress = () => {}): 
   const decoded = unzipSync(bytes)
   if (Object.keys(decoded).length !== files.length || files.some(file => {
     const entry = decoded[file.name]
-    return !entry || entry.length !== file.bytes.length || entry.some((byte, index) => byte !== file.bytes[index])
+    return !entry || !sameBytes(entry, file.bytes)
   })) throw new JobError('processing', 'The download archive could not be verified.')
   return { ...summary, file: { name: `${request.id}.zip`, format: 'zip', bytes }, elapsed: performance.now() - start }
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array) {
+  if (a.length !== b.length) return false
+  for (let index = 0; index < a.length; index++) if (a[index] !== b[index]) return false
+  return true
 }

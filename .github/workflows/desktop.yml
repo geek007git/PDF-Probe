@@ -52,16 +52,21 @@ jobs:
           pattern: PDF-Probe-*
           path: downloads
           merge-multiple: true
-      - name: Attach installers to a draft release
+      - name: Publish the installers on the tag's release
         env:
           GH_TOKEN: ${{ github.token }}
+        # The release is published (not a draft) so installed apps can find it with their update check.
+        # Files already on the release are kept: the Windows and Android files may be uploaded from the
+        # machine that signs them, so updates install over earlier versions.
         run: |
-          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            if [ "$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" != "true" ]; then
-              echo "Release is already published; leaving its verified downloads unchanged."
-              exit 0
-            fi
-          else
-            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --generate-notes
+          if ! gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            flags="--generate-notes"
+            case "$GITHUB_REF_NAME" in *-*) flags="$flags --prerelease" ;; esac
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" $flags || true
           fi
-          gh release upload "$GITHUB_REF_NAME" downloads/* --repo "$GITHUB_REPOSITORY" --clobber
+          existing=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          for file in downloads/*; do
+            name=$(basename "$file")
+            if printf '%s\n' "$existing" | grep -qxF "$name"; then echo "Keeping existing $name"; continue; fi
+            gh release upload "$GITHUB_REF_NAME" "$file" --repo "$GITHUB_REPOSITORY"
+          done

@@ -1,3 +1,5 @@
+import { UpdatePanel } from './UpdatePrompt'
+
 export default function Install() {
   return <section className="wrap tool-page" aria-labelledby="install-title">
     <h1 id="install-title">Install PDF Probe</h1>
@@ -20,6 +22,7 @@ export default function Install() {
         </ol>
       </section>
     </div>
+    <UpdatePanel />
     <p className="hint">Open and use a tool online once before using it offline. The browser may remove cached files when storage runs low.</p>
   </section>
 }

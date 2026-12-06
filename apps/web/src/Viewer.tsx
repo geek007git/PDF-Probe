@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { PDFDocumentProxy, TextLayer } from 'pdfjs-dist'
 import {
@@ -12,6 +12,7 @@ import type { PdfPagesHandle, PdfPagesState } from './pdf/PdfPages'
 import { highlight, searchDocument } from './pdf/search'
 import type { Match } from './pdf/search'
 import { isAndroid, setImmersive } from './native'
+import { useZoomControls } from './pdf/zoomControls'
 import './viewer.css'
 
 const Sidebar = lazy(() => import('./pdf/Sidebar'))
@@ -41,7 +42,11 @@ export default function Viewer({ initialFile, onEdit }: { initialFile?: File; on
   const frame = useRef<HTMLDivElement>(null)
   const searchInput = useRef<HTMLInputElement>(null)
   const layers = useRef(new Map<number, TextLayer>())
+  /** History entries this viewer added: one while a document is open, one more in full screen. Back removes them in turn. */
   const historyEntry = useRef(false)
+  const workspaceEntry = useRef(false)
+  /** popstate events caused by the viewer's own history.back()/go() calls. */
+  const ignorePop = useRef(0)
 
   // Open the document. A password prompt retries with the entered password.
   useEffect(() => {
@@ -68,17 +73,35 @@ export default function Viewer({ initialFile, onEdit }: { initialFile?: File; on
 
   useEffect(() => { if (state) setPageInput(String(state.page)) }, [state?.page])
 
+  /* ----- Window ----- */
+  // An open document fills the window. Back closes it, so the system Back gesture never leaves the app by surprise.
+  useEffect(() => {
+    if (!file) return
+    const root = window.document.documentElement
+    root.dataset.workspace = 'viewer'
+    history.pushState({ ...history.state, viewerWorkspace: true }, '', location.href)
+    workspaceEntry.current = true
+    return () => {
+      delete root.dataset.workspace
+      if (workspaceEntry.current) { workspaceEntry.current = false; ignorePop.current++; history.back() }
+    }
+  }, [file])
+  useZoomControls(!!pdf, pages)
+
   /* ----- Full screen ----- */
-  const exitFullscreen = useCallback((fromHistory = false) => {
+  const leaveFullscreen = useCallback(() => {
     setFullscreen(false)
     setChrome(true)
     void setImmersive(false).catch(() => {})
     if (window.document.fullscreenElement) void window.document.exitFullscreen().catch(() => {})
+  }, [])
+  const exitFullscreen = useCallback((fromHistory = false) => {
+    leaveFullscreen()
     if (historyEntry.current) {
       historyEntry.current = false
-      if (!fromHistory) history.back()
+      if (!fromHistory) { ignorePop.current++; history.back() }
     }
-  }, [])
+  }, [leaveFullscreen])
   function enterFullscreen() {
     setFullscreen(true)
     setMenu(false)
@@ -89,7 +112,11 @@ export default function Viewer({ initialFile, onEdit }: { initialFile?: File; on
     historyEntry.current = true
   }
   useEffect(() => {
-    const onPop = () => { if (historyEntry.current) exitFullscreen(true) }
+    const onPop = () => {
+      if (ignorePop.current) { ignorePop.current--; return }
+      if (historyEntry.current) exitFullscreen(true)
+      else if (workspaceEntry.current) { workspaceEntry.current = false; reset() }
+    }
     const onChange = () => { if (!window.document.fullscreenElement && fullscreen && !isAndroid && !matchMedia('(pointer: coarse)').matches) exitFullscreen() }
     addEventListener('popstate', onPop)
     window.document.addEventListener('fullscreenchange', onChange)
@@ -116,10 +143,16 @@ export default function Viewer({ initialFile, onEdit }: { initialFile?: File; on
     return () => { controller.abort(); window.clearTimeout(timer) }
   }, [pdf, query, searching])
   const current = matches[hit]
-  const paint = useCallback((page: number, layer: TextLayer) => {
-    const mark = highlight(layer, searching ? matches.filter(match => match.page === page) : [], current)
-    return mark
-  }, [matches, current, searching])
+  // Group matches by page once, instead of filtering the whole list for every page layer.
+  const byPage = useMemo(() => {
+    const groups = new Map<number, Match[]>()
+    if (searching) for (const match of matches) {
+      const list = groups.get(match.page)
+      if (list) list.push(match); else groups.set(match.page, [match])
+    }
+    return groups
+  }, [matches, searching])
+  const paint = useCallback((page: number, layer: TextLayer) => highlight(layer, byPage.get(page) ?? [], current), [byPage, current])
   useEffect(() => {
     for (const [page, layer] of layers.current) paint(page, layer)
   }, [paint])
@@ -142,9 +175,6 @@ export default function Viewer({ initialFile, onEdit }: { initialFile?: File; on
       const typing = event.target instanceof HTMLElement && event.target.matches('input, textarea, select, [contenteditable="true"]')
       const command = event.ctrlKey || event.metaKey
       if (command && event.key.toLowerCase() === 'f') { event.preventDefault(); setSearching(true); requestAnimationFrame(() => searchInput.current?.select()) }
-      else if (command && (event.key === '=' || event.key === '+')) { event.preventDefault(); pages.current?.zoomBy(1.25) }
-      else if (command && event.key === '-') { event.preventDefault(); pages.current?.zoomBy(0.8) }
-      else if (command && event.key === '0') { event.preventDefault(); pages.current?.setZoom('width') }
       else if (event.key === 'Escape') { if (searching) closeSearch(); else if (fullscreen) exitFullscreen(); setMenu(false) }
       else if (typing || command || event.altKey) return
       else if (event.key === 'ArrowRight' || event.key === 'n') pages.current?.goToPage((state?.page ?? 1) + 1)
@@ -167,13 +197,28 @@ export default function Viewer({ initialFile, onEdit }: { initialFile?: File; on
     const next = direction > 0 ? zoomSteps.find(value => value > percent + 0.01) : [...zoomSteps].reverse().find(value => value < percent - 0.01)
     if (next) pages.current?.setZoom(next)
   }
-  function close() {
-    if (fullscreen) exitFullscreen()
+  function reset() {
+    leaveFullscreen()
     closeSearch()
     setFile(undefined)
     setAttempt(undefined)
     setPassword('')
     setNeedsPassword(false)
+  }
+  function close() {
+    const steps = (historyEntry.current ? 1 : 0) + (workspaceEntry.current ? 1 : 0)
+    historyEntry.current = false
+    workspaceEntry.current = false
+    if (steps) { ignorePop.current++; history.go(-steps) }
+    reset()
+  }
+  function edit() {
+    if (!file) return
+    // The app replaces this viewer's history entry with the editor's.
+    leaveFullscreen()
+    historyEntry.current = false
+    workspaceEntry.current = false
+    onEdit(file)
   }
 
   if (!file) return <div className="work-panel">
@@ -193,7 +238,7 @@ export default function Viewer({ initialFile, onEdit }: { initialFile?: File; on
       <button type="button" className="viewer-tool" aria-label="Search in document" aria-pressed={searching} disabled={!pdf} onClick={() => {
         if (searching) closeSearch(); else { setSearching(true); requestAnimationFrame(() => searchInput.current?.focus()) }
       }}><Search size={20} /></button>
-      <button type="button" className="viewer-tool viewer-edit" aria-label="Open in Editor" disabled={!pdf} onClick={() => onEdit(file)}><PenLine size={18} /><span aria-hidden="true">Edit</span></button>
+      <button type="button" className="viewer-tool viewer-edit" aria-label="Open in Editor" disabled={!pdf} onClick={edit}><PenLine size={18} /><span aria-hidden="true">Edit</span></button>
       <button type="button" className="viewer-tool" aria-label={fullscreen ? 'Exit full screen' : 'Full screen'} disabled={!pdf} onClick={() => fullscreen ? exitFullscreen() : enterFullscreen()}>
         {fullscreen ? <Minimize2 size={20} /> : <Maximize2 size={20} />}
       </button>
@@ -224,7 +269,7 @@ export default function Viewer({ initialFile, onEdit }: { initialFile?: File; on
       <div className="viewer-main">
         {pdf ? <PdfPages ref={pages} document={pdf} rotation={rotation} textLayer links invert={invert} onState={setState}
           onTap={() => { if (fullscreen) setChrome(value => !value); setMenu(false) }}
-          onTextLayer={(page, layer) => { layers.current.set(page, layer); paint(page, layer) }} />
+          onTextLayer={(page, layer) => { if (layer) { layers.current.set(page, layer); paint(page, layer) } else layers.current.delete(page) }} />
           : needsPassword ? <form className="viewer-password" onSubmit={event => { event.preventDefault(); setAttempt(password) }}>
             <h2>Password required</h2>
             <p>This PDF is protected. Enter its password to open it on this device.</p>

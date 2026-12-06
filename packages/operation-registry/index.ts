@@ -62,6 +62,21 @@ export const pdfMark = z.discriminatedUnion('kind', [
   }).strict(),
 ])
 export type PdfMark = z.infer<typeof pdfMark>
+/** The editor's page plan: output pages in order, each a page of the input (1-based) or a blank page, turned clockwise. */
+export const editSheet = z.object({
+  source: z.number().int().positive().nullable(),
+  rotate: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).default(0),
+  width: z.number().min(10).max(14_400).optional(), height: z.number().min(10).max(14_400).optional(),
+}).strict()
+export type EditSheet = z.infer<typeof editSheet>
+/** Values typed into the PDF's own form fields, by fully qualified field name. */
+export const formValue = z.object({ name: z.string().min(1).max(2000), value: z.union([z.string().max(100_000), z.boolean()]) }).strict()
+export type FormValue = z.infer<typeof formValue>
+export const editOptions = z.object({
+  marks: z.array(pdfMark).max(5000).default([]),
+  pages: z.array(editSheet).min(1, 'Leave at least one page in the PDF.').max(10_000).optional(),
+  fields: z.array(formValue).max(10_000).optional(),
+}).strict().refine(options => options.marks.length || options.pages || options.fields?.length, 'Make a change before saving.')
 
 function tool(name: string, description: string, category: Category, schema = params.empty as z.ZodType, input: Format | 'scan' = 'pdf', output: Format = 'pdf', minFiles = 1, multiple = false, maxFiles = multiple ? Infinity : 1) {
   return {
@@ -96,8 +111,8 @@ export const registry = {
   'pdf-to-jpg': tool('PDF to JPG', 'Render every PDF page as a JPEG and download the images in a ZIP.', 'Convert from PDF', params.empty, 'pdf', 'jpg'),
   'pdf-to-png': tool('PDF to PNG', 'Render every PDF page as a PNG and download the images in a ZIP.', 'Convert from PDF', params.empty, 'pdf', 'png'),
   'pdf-to-txt': tool('PDF to TXT', 'Extract selectable text from a PDF into a plain text file.', 'Convert from PDF', params.empty, 'pdf', 'txt'),
-  'pdf-to-word': tool('PDF to Word', 'Create a Word file that keeps the PDF’s page appearance, or extract editable text.', 'Convert from PDF', z.object({
-    mode: z.enum(['layout', 'editable']).default('layout'),
+  'pdf-to-word': tool('PDF to Word', 'Turn a PDF into an editable Word document with its text, fonts, headings, tables and images.', 'Convert from PDF', z.object({
+    mode: z.enum(['document', 'layout', 'editable']).default('document'),
     dpi: z.coerce.number().pipe(z.union([z.literal(96), z.literal(144), z.literal(216)])).default(144),
   }).strict(), 'pdf', 'docx'),
   'extract-metadata': tool('Extract metadata', 'Download a report of PDF metadata and document security indicators.', 'Convert from PDF', params.empty, 'pdf', 'txt'),
@@ -109,7 +124,7 @@ export const registry = {
   'crop-pdf': tool('Crop PDF', 'Trim the visible margins of every page by the same amount.', 'Edit PDF', params.crop),
   'add-page-numbers': tool('Add page numbers', 'Place consecutive page numbers in the visible footer.', 'Edit PDF'),
   'add-watermark': tool('Add watermark', 'Place your own translucent text stamp on every page.', 'Edit PDF', params.watermark),
-  'edit-pdf': tool('Edit PDF', 'Add and edit text, draw, highlight, white out, insert images and sign a PDF.', 'Edit PDF', z.object({ marks: z.array(pdfMark).min(1).max(5000) }).strict()),
+  'edit-pdf': tool('Edit PDF', 'Edit text, fill forms, draw, highlight, white out, insert images, sign, and rotate, reorder, add or delete pages.', 'Edit PDF', editOptions),
 } satisfies Record<string, ReturnType<typeof tool>>
 
 export type OperationId = keyof typeof registry

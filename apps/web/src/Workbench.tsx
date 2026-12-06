@@ -41,7 +41,7 @@ export default function Workbench({ id, initialFiles, onSuccess }: { id: Operati
   useEffect(() => () => task.current?.cancel(), [])
   useEffect(() => {
     if (!result) { setUrl(''); setShareFile(undefined); return }
-    const file = new File([result.file.bytes.slice().buffer], result.file.name, { type: mime[result.file.format] })
+    const file = new File([result.file.bytes as Uint8Array<ArrayBuffer>], result.file.name, { type: mime[result.file.format] })
     setShareFile(file)
     const objectUrl = URL.createObjectURL(file)
     setUrl(objectUrl)
@@ -131,12 +131,14 @@ export default function Workbench({ id, initialFiles, onSuccess }: { id: Operati
           {id === 'crop-pdf' && <label>Trim per edge (points)<input type="number" min="0.1" step="0.1" value={String(options.margin)} onChange={event => setOptions({ margin: event.target.value })} /><small>Cropping changes the visible area. Hidden content remains in the file.</small></label>}
           {id === 'add-watermark' && <label>Watermark text<input maxLength={120} value={String(options.text)} onChange={event => setOptions({ text: event.target.value })} placeholder="e.g. Draft" /></label>}
           {id === 'pdf-to-word' && <>
-            <label>Conversion mode<select value={String(options.mode ?? 'layout')} onChange={event => setOptions({ ...options, mode: event.target.value })}>
-              <option value="layout">Preserve layout</option><option value="editable">Editable text</option>
+            <label>Conversion mode<select value={String(options.mode ?? 'document')} onChange={event => setOptions({ ...options, mode: event.target.value })}>
+              <option value="document">Editable Word document (recommended)</option><option value="editable">Plain text only</option><option value="layout">Page pictures (exact look, not editable)</option>
             </select><small>{options.mode === 'editable'
-              ? 'Creates editable paragraphs from selectable PDF text. Images, styling and complex layouts are omitted.'
-              : 'Each PDF page becomes a full-page image at the original visible size. Text on those pages cannot be edited in Word.'}</small></label>
-            {options.mode !== 'editable' && <label>Image quality<select value={String(options.dpi ?? '144')} onChange={event => setOptions({ ...options, dpi: event.target.value })}>
+              ? 'Only the words, as plain paragraphs. Fonts, tables and images are left out.'
+              : options.mode === 'layout'
+                ? 'Each PDF page becomes a picture at its original size. It looks identical but the text cannot be edited.'
+                : 'Real Word text you can edit: paragraphs, fonts, sizes, bold, italic, colours, headings, lists, tables, columns, links and images. Scanned pages need OCR & scans instead.'}</small></label>
+            {options.mode === 'layout' && <label>Image quality<select value={String(options.dpi ?? '144')} onChange={event => setOptions({ ...options, dpi: event.target.value })}>
               <option value="96">Smaller file (96 dpi)</option><option value="144">Standard (144 dpi)</option><option value="216">High (216 dpi)</option>
             </select><small>Oversized pages may use a lower resolution to fit in memory.</small></label>}
           </>}

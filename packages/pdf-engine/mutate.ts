@@ -1,11 +1,16 @@
-import { PDFDocument, PDFName, PDFArray, PDFDict, StandardFonts, degrees, rgb, BlendMode, LineCapStyle, LineJoinStyle, setLineJoin } from '@cantoo/pdf-lib'
-import type { PDFFont, PDFImage, PDFPage } from '@cantoo/pdf-lib'
+import {
+  PDFDocument, PDFName, PDFNumber, PDFArray, PDFDict, PDFRef, PDFStream, PDFBool, PDFTextField, PDFCheckBox, PDFRadioGroup, PDFDropdown, PDFOptionList,
+  StandardFonts, degrees, rgb, BlendMode, LineCapStyle, LineJoinStyle, setLineJoin,
+} from '@cantoo/pdf-lib'
+import type { PDFFont, PDFImage, PDFObject, PDFPage } from '@cantoo/pdf-lib'
 import { JobError, pageIndices } from './input.ts'
 import type { OperationId } from '../operation-registry/index.ts'
-import { pdfMark } from '../operation-registry/index.ts'
+import { editOptions } from '../operation-registry/index.ts'
+import type { EditSheet, FormValue } from '../operation-registry/index.ts'
 import type { Payload, Progress } from '../worker-runtime/protocol.ts'
 
-export async function rewriteInput(bytes: Uint8Array) {
+/** Loads a PDF to rewrite. The editor (allowForms) may change ordinary form PDFs; signed and XFA-only forms are refused. */
+export async function rewriteInput(bytes: Uint8Array, allowForms = false) {
   let pdf: PDFDocument
   try {
     pdf = await PDFDocument.load(bytes, { updateMetadata: false, throwOnInvalidObject: true })
@@ -18,8 +23,14 @@ export async function rewriteInput(bytes: Uint8Array) {
   try {
     const form = pdf.catalog.lookupMaybe(PDFName.of('AcroForm'), PDFDict)
     const fields = form?.lookupMaybe(PDFName.of('Fields'), PDFArray)
-    if (pdf.isEncrypted || fields?.size() || form?.has(PDFName.of('XFA')) || pdf.catalog.has(PDFName.of('Perms'))) {
-      throw new JobError('unsupported', 'This tool cannot safely rewrite encrypted, signed or interactive PDFs.')
+    if (pdf.isEncrypted || pdf.catalog.has(PDFName.of('Perms'))) {
+      throw new JobError('unsupported', 'This tool cannot safely rewrite encrypted or certified PDFs.')
+    }
+    if (allowForms) {
+      if (form?.has(PDFName.of('XFA')) && !fields?.size()) throw new JobError('unsupported', 'This PDF is a dynamic XFA form, which cannot be edited here.')
+      if (fields && hasSignature(fields, pdf.context)) throw new JobError('unsupported', 'This PDF is digitally signed. Editing it would invalidate the signature.')
+    } else if (fields?.size() || form?.has(PDFName.of('XFA'))) {
+      throw new JobError('unsupported', 'This tool cannot safely rewrite interactive PDFs. Use the PDF Editor to fill and change forms.')
     }
     if (!pdf.getPageCount()) throw new JobError('input', 'This PDF has no pages.')
   } catch (error) {
@@ -27,6 +38,153 @@ export async function rewriteInput(bytes: Uint8Array) {
     throw new JobError('input', 'This PDF could not be read. Choose a valid PDF.')
   }
   return pdf
+}
+
+/** Characters the standard PDF fonts can draw (Windows-1252). pdf-lib would silently print "?" for others. */
+const winAnsi = /^[\n\r\t\x20-\x7e\xa0-\xff€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]*$/u
+const encodable = (text: string) => winAnsi.test(text)
+
+/** True when any field in the tree is a signature field holding a signature. */
+function hasSignature(fields: PDFArray, context: PDFDocument['context'], depth = 0): boolean {
+  if (depth > 32) return false
+  for (const item of fields.asArray()) {
+    const field = item instanceof PDFRef ? context.lookup(item) : item
+    if (!(field instanceof PDFDict)) continue
+    if (field.get(PDFName.of('FT')) === PDFName.of('Sig') && field.has(PDFName.of('V'))) return true
+    const kids = field.lookupMaybe(PDFName.of('Kids'), PDFArray)
+    if (kids && hasSignature(kids, context, depth + 1)) return true
+  }
+  return false
+}
+
+/** Writes values into the PDF's own form fields and redraws their appearance. */
+async function fillForm(pdf: PDFDocument, values: FormValue[]) {
+  const form = pdf.getForm()
+  const font = await pdf.embedFont(StandardFonts.Helvetica)
+  let regenerate = false
+  for (const { name, value } of values) {
+    const field = form.getFieldMaybe(name)
+    if (!field || field.isReadOnly()) continue
+    try {
+      if (field instanceof PDFTextField && typeof value === 'string') {
+        const limit = field.getMaxLength()
+        field.setText(limit !== undefined ? value.slice(0, limit) : value)
+      } else if (field instanceof PDFCheckBox) {
+        if (value === true || value === 'true') field.check(); else field.uncheck()
+      } else if (field instanceof PDFRadioGroup) {
+        if (typeof value === 'string' && value) field.select(value); else field.clear()
+      } else if ((field instanceof PDFDropdown || field instanceof PDFOptionList) && typeof value === 'string') {
+        if (value) field.select(value, field instanceof PDFDropdown && field.isEditable()); else field.clear()
+      } else continue
+    } catch {
+      throw new JobError('input', `The form field “${name}” could not be filled with that value.`)
+    }
+    const shown = field instanceof PDFTextField ? field.getText() ?? '' : field instanceof PDFDropdown || field instanceof PDFOptionList ? field.getSelected().join(' ') : ''
+    if (encodable(shown)) {
+      try {
+        if (field instanceof PDFTextField || field instanceof PDFDropdown || field instanceof PDFOptionList) field.updateAppearances(font)
+      } catch { regenerate = true }
+    } else {
+      // The standard font cannot draw this text (for example Hindi): ask PDF readers to draw the value themselves.
+      regenerate = true
+    }
+    form.markFieldAsClean(field.ref)
+  }
+  if (regenerate) form.acroForm.dict.set(PDFName.of('NeedAppearances'), PDFBool.True)
+}
+
+/** Puts pages in the planned order: reorders, duplicates, rotates, inserts blank pages and removes the rest completely. */
+async function applyPagePlan(pdf: PDFDocument, plan: EditSheet[]) {
+  const originals = pdf.getPages()
+  const used = new Set<number>()
+  const pages: PDFPage[] = []
+  for (const sheet of plan) {
+    if (sheet.source === null) {
+      pages.push(pdf.addPage([sheet.width ?? 595.28, sheet.height ?? 841.89]))
+      continue
+    }
+    const index = sheet.source - 1
+    if (index >= originals.length) throw new JobError('input', 'The page plan refers to a page outside this PDF.')
+    if (used.has(index)) pages.push((await pdf.copyPages(pdf, [index]))[0])
+    else { used.add(index); pages.push(originals[index]) }
+  }
+  // Rebuild the page tree as one flat list. Inherited attributes move onto each page first.
+  const root = pdf.catalog.get(PDFName.of('Pages'))
+  const tree = pdf.catalog.Pages()
+  if (!(root instanceof PDFRef)) throw new JobError('input', 'This PDF has an invalid page tree.')
+  for (const page of pages) {
+    for (const key of ['Resources', 'MediaBox', 'CropBox', 'Rotate']) {
+      const name = PDFName.of(key)
+      const value = page.node.getInheritableAttribute(name)
+      if (value !== undefined && !page.node.has(name)) page.node.set(name, value)
+    }
+    page.node.set(PDFName.of('Parent'), root)
+  }
+  tree.set(PDFName.of('Kids'), pdf.context.obj(pages.map(page => page.ref)))
+  tree.set(PDFName.of('Count'), PDFNumber.of(pages.length))
+  // pdf-lib caches the page list and the page count separately; both describe the old tree now.
+  const internals = pdf as unknown as { pageCache: { invalidate(): void }; pageCount: number | undefined }
+  internals.pageCache.invalidate()
+  internals.pageCount = undefined
+  plan.forEach((sheet, index) => {
+    const page = pages[index]
+    page.setRotation(degrees((((page.getRotation().angle + sheet.rotate) % 360) + 360) % 360))
+  })
+  const removed = originals.filter((_, index) => !used.has(index))
+  if (!removed.length) { pruneUnreachable(pdf); return }
+  // Deleted pages leave nothing behind: drop their form fields, empty them, then remove every object no longer reachable.
+  const widgets = new Set<PDFRef>()
+  for (const page of removed) {
+    const annots = page.node.lookupMaybe(PDFName.of('Annots'), PDFArray)
+    annots?.asArray().forEach(item => { if (item instanceof PDFRef) widgets.add(item) })
+    page.node.delete(PDFName.of('Contents'))
+    page.node.delete(PDFName.of('Annots'))
+    page.node.delete(PDFName.of('Thumb'))
+    page.node.set(PDFName.of('Resources'), pdf.context.obj({}))
+  }
+  const acroForm = pdf.catalog.lookupMaybe(PDFName.of('AcroForm'), PDFDict)
+  const fields = acroForm?.lookupMaybe(PDFName.of('Fields'), PDFArray)
+  if (fields) dropWidgets(fields, widgets, pdf.context)
+  pruneUnreachable(pdf)
+}
+
+/** Removes the given widget annotations from a field tree, and fields left without widgets. */
+function dropWidgets(array: PDFArray, widgets: Set<PDFRef>, context: PDFDocument['context'], depth = 0) {
+  for (let index = array.size() - 1; index >= 0; index--) {
+    const item = array.get(index)
+    if (item instanceof PDFRef && widgets.has(item)) { array.remove(index); continue }
+    const field = item instanceof PDFRef ? context.lookup(item) : item
+    const kids = field instanceof PDFDict ? field.lookupMaybe(PDFName.of('Kids'), PDFArray) : undefined
+    if (kids && depth < 32) {
+      dropWidgets(kids, widgets, context, depth + 1)
+      if (!kids.size()) array.remove(index)
+    }
+  }
+}
+
+/** Deletes objects that the document no longer refers to, so removed content is not written to the file. */
+export function pruneUnreachable(pdf: PDFDocument) {
+  const { context } = pdf
+  const seen = new Set<PDFRef>()
+  const stack: PDFObject[] = []
+  const { Root, Info, ID } = context.trailerInfo
+  for (const value of [Root, Info, ID]) if (value) stack.push(value)
+  while (stack.length) {
+    const object = stack.pop()!
+    if (object instanceof PDFRef) {
+      if (seen.has(object)) continue
+      seen.add(object)
+      const target = context.lookup(object)
+      if (target) stack.push(target)
+    } else if (object instanceof PDFDict) {
+      for (const [, value] of object.entries()) stack.push(value)
+    } else if (object instanceof PDFArray) {
+      for (const value of object.asArray()) stack.push(value)
+    } else if (object instanceof PDFStream) {
+      stack.push(object.dict)
+    }
+  }
+  for (const [ref] of context.enumerateIndirectObjects()) if (!seen.has(ref)) context.delete(ref)
 }
 
 async function serialize(pdf: PDFDocument, expected: number) {
@@ -102,7 +260,7 @@ export async function mutate(id: OperationId, files: readonly Blob[], options: R
   }
 
   const original = new Uint8Array(await files[0].arrayBuffer())
-  const pdf = await rewriteInput(original)
+  const pdf = await rewriteInput(original, id === 'edit-pdf')
   const indices = pdf.getPageIndices()
 
   if (id === 'split-pdf') {
@@ -147,8 +305,12 @@ export async function mutate(id: OperationId, files: readonly Blob[], options: R
   let count = indices.length
   switch (id) {
     case 'edit-pdf': {
-      const marks = pdfMark.array().parse(options.marks)
+      const { marks, pages: plan, fields: values } = editOptions.parse(options)
+      if (values?.length) { progress('Filling form'); await fillForm(pdf, values) }
+      if (plan) { progress('Arranging pages'); await applyPagePlan(pdf, plan); count = pdf.getPageCount() }
       const fonts = new Map<string, PDFFont>()
+      // Repeated pictures arrive as the same array; embed each once.
+      const images = new Map<Uint8Array, PDFImage>()
       const font = async (name: StandardFonts) => {
         let embedded = fonts.get(name)
         if (!embedded) { embedded = await pdf.embedFont(name); fonts.set(name, embedded) }
@@ -183,6 +345,7 @@ export async function mutate(id: OperationId, files: readonly Blob[], options: R
           }
           const face = mark.kind === 'signature' ? italic : normal
           try {
+            if (!encodable(mark.text)) throw new Error('unencodable')
             if (face.widthOfTextAtSize(mark.text, mark.size) > width - u || mark.size > v) {
               throw new JobError('input', 'Some text extends past the page. Move it or use a smaller font.')
             }
@@ -214,6 +377,7 @@ export async function mutate(id: OperationId, files: readonly Blob[], options: R
             if (!text.trim()) continue
             const { x, y } = map(mark.x * width, mark.y * height + mark.size * baseline[mark.font] + line * mark.size * LINE_HEIGHT)
             try {
+              if (!encodable(text)) throw new Error('unencodable')
               page.drawText(text, { x, y, rotate: degrees(angle), size: mark.size, font: face, color: colorOf(mark.color), opacity: mark.opacity })
             } catch {
               throw new JobError('input', 'The built-in fonts cannot display one or more characters.')
@@ -276,9 +440,12 @@ export async function mutate(id: OperationId, files: readonly Blob[], options: R
           }
           page.pushOperators(setLineJoin(LineJoinStyle.Miter))
         } else {
-          let image: PDFImage
-          try { image = mark.format === 'png' ? await pdf.embedPng(mark.data) : await pdf.embedJpg(mark.data) }
-          catch { throw new JobError('input', 'An inserted image could not be read. Use a PNG or JPEG image.') }
+          let image = images.get(mark.data)
+          if (!image) {
+            try { image = mark.format === 'png' ? await pdf.embedPng(mark.data) : await pdf.embedJpg(mark.data) }
+            catch { throw new JobError('input', 'An inserted image could not be read. Use a PNG or JPEG image.') }
+            images.set(mark.data, image)
+          }
           const { x, y } = map(mark.x * width, (mark.y + mark.height) * height)
           page.drawImage(image, { x, y, rotate: degrees(angle), width: mark.width * width, height: mark.height * height })
         }
@@ -327,7 +494,10 @@ export async function mutate(id: OperationId, files: readonly Blob[], options: R
         const width = vertical ? box.height : box.width
         const height = vertical ? box.width : box.height
         let unitWidth: number
-        try { unitWidth = font.widthOfTextAtSize(label, 1) } catch {
+        try {
+          if (!encodable(label)) throw new Error('unencodable')
+          unitWidth = font.widthOfTextAtSize(label, 1)
+        } catch {
           throw new JobError('input', 'This font cannot display one or more characters in the watermark.')
         }
         const size = Math.min(watermark ? 40 : 11, width * 0.86 / unitWidth, height / 8)

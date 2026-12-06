@@ -23,7 +23,10 @@ test('offline desktop opens routes, converts Word and runs bundled OCR', { timeo
     const external = []
     page.on('request', request => { if (/^https?:/.test(request.url())) external.push(request.url()) })
     const buffer = Buffer.from(await specimen(['Hello desktop', 'Second page']))
-    for (const mode of ['editable', 'layout']) {
+    // The update bridge is there, and nothing contacts the network until an update check runs.
+    assert.deepEqual(Object.keys(await page.evaluate(() => window.pdfProbeUpdates ?? {})).sort(), ['check', 'install', 'onProgress', 'platform'])
+    assert.ok(['windows', 'mac', 'linux'].includes(await page.evaluate(() => window.pdfProbeUpdates.platform().os)))
+    for (const mode of ['document', 'editable', 'layout']) {
       await page.goto('app://pdf-probe/pdf-to-word/index.html')
       await page.locator('input[type=file]').setInputFiles({ name: 'offline.pdf', mimeType: 'application/pdf', buffer })
       await page.getByLabel('Conversion mode').selectOption(mode)
@@ -40,7 +43,10 @@ test('offline desktop opens routes, converts Word and runs bundled OCR', { timeo
       await page.waitForTimeout(1500)
       const parts = unzipSync(await readFile(saved))
       const xml = strFromU8(parts['word/document.xml'])
-      if (mode === 'editable') {
+      if (mode === 'document') {
+        assert.match(xml, /Hello desktop/)
+        assert.equal(Object.keys(parts).some(name => name.startsWith('word/media/')), false)
+      } else if (mode === 'editable') {
         assert.match(xml, /Hello desktop/)
         assert.match(xml, /Second page/)
       } else {

@@ -1,9 +1,9 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import {
-  ArrowLeft, Bold, Brush, Check, Circle, Copy, Download, Eraser, Highlighter, ImagePlus, Italic, Minus, MousePointer2, MoveUpRight,
-  PanelLeft, Pencil, Redo2, Signature as SignatureIcon, Square, TextCursorInput, Trash2, Type, Undo2, X, ZoomIn, ZoomOut,
+  ArrowLeft, Bold, Brush, Check, Circle, Copy, Download, Eraser, Files, FormInput, Highlighter, ImagePlus, Italic, Maximize2, Minimize2, Minus,
+  MousePointer2, MoveUpRight, Pencil, Redo2, Signature as SignatureIcon, Square, TextCursorInput, Trash2, Type, Undo2, X, ZoomIn, ZoomOut,
 } from 'lucide-react'
 import { submit } from '../../../packages/worker-runtime/client'
 import { Upload } from './Upload'
@@ -11,16 +11,20 @@ import { ShareOutput } from './ShareOutput'
 import { DownloadOutput } from './DownloadOutput'
 import { openPdf, pdfErrorMessage } from './pdf/open'
 import PdfPages from './pdf/PdfPages'
-import type { PdfPagesHandle, PdfPagesState } from './pdf/PdfPages'
+import type { PdfPagesHandle, PdfPagesState, Sheet } from './pdf/PdfPages'
+import { useZoomControls } from './pdf/zoomControls'
 import Overlay from './editor/Overlay'
 import type { Style, Tool } from './editor/Overlay'
-import { loadImage, newId, sampleColors, toMarks, translate } from './editor/model'
+import { FormLayer, readWidgets } from './editor/FormFields'
+import type { FieldValue, Widget } from './editor/FormFields'
+import { loadImage, newId, sampleColors, toMarks, translate, turnImage, turnObject } from './editor/model'
 import type { EditorObject, FontName, PageDims, TextObject } from './editor/model'
 import type { Signature } from './editor/SignaturePad'
+import { isAndroid, setImmersive } from './native'
 import './viewer.css'
 import './editor.css'
 
-const Sidebar = lazy(() => import('./pdf/Sidebar'))
+const PagePanel = lazy(() => import('./editor/PagePanel'))
 const SignaturePad = lazy(() => import('./editor/SignaturePad'))
 
 const tools: Array<{ id: Tool; label: string; icon: ReactNode; hint: string }> = [
@@ -43,7 +47,10 @@ const highlights = ['#ffe14d', '#7ef29d', '#ff9ccf', '#7cd4fd', '#ffb35c']
 const widths = [1, 2, 3, 5, 8]
 const fonts: Array<{ id: FontName; label: string }> = [{ id: 'helvetica', label: 'Sans' }, { id: 'times', label: 'Serif' }, { id: 'courier', label: 'Mono' }]
 
-type History = { past: EditorObject[][]; present: EditorObject[]; future: EditorObject[][] }
+/** Everything the user changed: added items, the page plan and form values. Undo and redo move between these. */
+type Doc = { objects: EditorObject[]; sheets: Sheet[]; fields: Record<string, FieldValue> }
+type History = { past: Doc[]; present: Doc; future: Doc[] }
+const emptyDoc: Doc = { objects: [], sheets: [], fields: {} }
 type TextItem = { str: string; x: number; y: number; w: number; h: number; size: number; font: FontName; bold: boolean; italic: boolean }
 
 function Swatches({ value, options, label, onPick, custom = true }: { value: string | null; options: string[]; label: string; onPick: (color: string) => void; custom?: boolean }) {
@@ -71,7 +78,7 @@ export default function Editor({ initialFile, onSuccess }: { initialFile?: File;
   const [file, setFile] = useState(initialFile)
   const [pdf, setPdf] = useState<PDFDocumentProxy>()
   const [openError, setOpenError] = useState('')
-  const [history, setHistory] = useState<History>({ past: [], present: [], future: [] })
+  const [history, setHistory] = useState<History>({ past: [], present: emptyDoc, future: [] })
   const [live, setLive] = useState<EditorObject[] | null>(null)
   const [tool, setTool] = useState<Tool>('select')
   const [style, setStyle] = useState<Style>({ color: '#111111', fill: null, strokeWidth: 2, opacity: 1, font: 'helvetica', size: 14, bold: false, italic: false, highlight: '#ffe14d' })
@@ -79,6 +86,8 @@ export default function Editor({ initialFile, onSuccess }: { initialFile?: File;
   const [editingId, setEditingId] = useState<string | null>(null)
   const [view, setView] = useState<PdfPagesState>()
   const [sidebar, setSidebar] = useState(() => matchMedia('(min-width: 1100px)').matches)
+  const [fullscreen, setFullscreen] = useState(false)
+  const [widgets, setWidgets] = useState<Record<string, Widget[]>>({})
   const [dirty, setDirty] = useState(false)
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
@@ -91,11 +100,17 @@ export default function Editor({ initialFile, onSuccess }: { initialFile?: File;
   const dims = useRef(new Map<number, PageDims>())
   const work = useRef<ReturnType<typeof submit> | null>(null)
   const imageInput = useRef<HTMLInputElement>(null)
-  const textCache = useRef(new Map<number, Promise<TextItem[]>>())
+  const textCache = useRef(new Map<string, Promise<TextItem[]>>())
+  const nextKey = useRef(0)
+  const original = useRef<Doc>(emptyDoc)
+  const clipboard = useRef<EditorObject | null>(null)
   const lastInk = useRef<{ id: string; time: number } | null>(null)
   const pending = useRef<{ textId: string; coverId: string; original: string } | null>(null)
   const historyEntry = useRef(false)
-  const objects = live ?? history.present
+  const doc = history.present
+  const present = doc.objects
+  const sheets = doc.sheets
+  const objects = live ?? present
   const selected = objects.find(object => object.id === selectedId)
   const baseName = file ? file.name.replace(/\.pdf$/i, '') : 'document'
 
@@ -103,7 +118,8 @@ export default function Editor({ initialFile, onSuccess }: { initialFile?: File;
   useEffect(() => {
     setPdf(undefined)
     setOpenError('')
-    setHistory({ past: [], present: [], future: [] })
+    setHistory({ past: [], present: emptyDoc, future: [] })
+    setWidgets({})
     setLive(null)
     setSelectedId(null)
     setEditingId(null)
@@ -117,6 +133,11 @@ export default function Editor({ initialFile, onSuccess }: { initialFile?: File;
     void openPdf(file).then(opened => {
       if (ended) { opened.close(); return }
       close = opened.close
+      const count = opened.document.numPages
+      nextKey.current = count
+      const start = { ...emptyDoc, sheets: Array.from({ length: count }, (_, index) => ({ key: index + 1, source: index + 1, rotate: 0 })) }
+      original.current = start
+      setHistory({ past: [], present: start, future: [] })
       setPdf(opened.document)
     }).catch(cause => { if (!ended) setOpenError(cause instanceof Error && cause.name === 'PasswordException' ? 'This PDF is password protected. Remove the password before editing.' : pdfErrorMessage(cause)) })
     return () => { ended = true; close?.() }
@@ -129,7 +150,7 @@ export default function Editor({ initialFile, onSuccess }: { initialFile?: File;
     if (historyEntry.current) { historyEntry.current = false; window.history.back() }
   }, [])
   function requestClose() {
-    if (dirty && objects.length) setDialog('discard')
+    if (dirty) setDialog('discard')
     else closeWorkspace()
   }
   // The workspace fills the screen: hide the site chrome and give Back a place to land.
@@ -145,7 +166,7 @@ export default function Editor({ initialFile, onSuccess }: { initialFile?: File;
     }
   }, [file])
   const dirtyRef = useRef(false)
-  dirtyRef.current = dirty && objects.length > 0
+  dirtyRef.current = dirty
   useEffect(() => {
     const onPop = () => {
       if (!historyEntry.current) return
@@ -176,12 +197,16 @@ export default function Editor({ initialFile, onSuccess }: { initialFile?: File;
   }, [toast])
 
   /* ----- History ----- */
-  const commit = useCallback((next: EditorObject[]) => {
-    setHistory(current => ({ past: [...current.past, current.present].slice(-300), present: next, future: [] }))
+  const commitDoc = useCallback((change: (doc: Doc) => Doc) => {
+    setHistory(current => {
+      const next = change(current.present)
+      return next === current.present ? current : { past: [...current.past, current.present].slice(-300), present: next, future: [] }
+    })
     setLive(null)
     setDirty(true)
     setOutput(undefined)
   }, [])
+  const commit = useCallback((next: EditorObject[]) => commitDoc(current => ({ ...current, objects: next })), [commitDoc])
   function undo() {
     if (editingId) finishEdit()
     if (!history.past.length) return
@@ -211,7 +236,7 @@ export default function Editor({ initialFile, onSuccess }: { initialFile?: File;
       object = { ...object, fill: background }
     }
     if (how === 'edit') {
-      setLive([...history.present, object])
+      setLive([...present, object])
       setSelectedId(object.id)
       setEditingId(object.id)
       return
@@ -219,17 +244,17 @@ export default function Editor({ initialFile, onSuccess }: { initialFile?: File;
     if (how === 'ink' && object.kind === 'ink') {
       // Strokes drawn in quick succession form one drawing, so a handwritten signature moves as one piece.
       const now = performance.now()
-      const previous = lastInk.current && now - lastInk.current.time < 1600 ? history.present.find(item => item.id === lastInk.current!.id) : undefined
+      const previous = lastInk.current && now - lastInk.current.time < 1600 ? present.find(item => item.id === lastInk.current!.id) : undefined
       if (previous?.kind === 'ink' && previous.page === object.page && previous.color === object.color && previous.strokeWidth === object.strokeWidth && previous.marker === object.marker) {
-        commit(history.present.map(item => item.id === previous.id ? { ...previous, strokes: [...previous.strokes, ...object.strokes] } : item))
+        commit(present.map(item => item.id === previous.id ? { ...previous, strokes: [...previous.strokes, ...object.strokes] } : item))
         lastInk.current = { id: previous.id, time: now }
       } else {
-        commit([...history.present, object])
+        commit([...present, object])
         lastInk.current = { id: object.id, time: now }
       }
       return
     }
-    commit([...history.present, object])
+    commit([...present, object])
     setSelectedId(object.id)
   }
   function finishEdit() {
@@ -240,7 +265,7 @@ export default function Editor({ initialFile, onSuccess }: { initialFile?: File;
     const pair = pending.current
     pending.current = null
     if (!object) { setLive(null); return }
-    const existed = history.present.some(item => item.id === id)
+    const existed = present.some(item => item.id === id)
     if (pair && pair.textId === id && object.text === pair.original) { setLive(null); setSelectedId(null); return }
     if (!object.text.trim()) {
       const next = objects.filter(item => item.id !== id)
@@ -248,7 +273,7 @@ export default function Editor({ initialFile, onSuccess }: { initialFile?: File;
       if (existed || pair) commit(next); else setLive(null)
       return
     }
-    const before = history.present.find(item => item.id === id)
+    const before = present.find(item => item.id === id)
     if (!existed || pair || JSON.stringify(before) !== JSON.stringify(object)) commit(objects)
     else setLive(null)
     if (tool === 'edit-text') setSelectedId(null)
@@ -287,9 +312,109 @@ export default function Editor({ initialFile, onSuccess }: { initialFile?: File;
     else if (object.kind === 'line' || object.kind === 'arrow' || (object.kind === 'ink' && !object.marker)) setStyle(current => ({ ...current, color: object.color, strokeWidth: object.strokeWidth }))
   }
   function centerOfView() {
-    const page = view?.page ?? 1
+    const page = sheets[(view?.page ?? 1) - 1]?.key ?? 1
     return { page, dims: dims.current.get(page) }
   }
+
+  /* ----- Pages ----- */
+  const sheetOf = (key: number) => sheets.find(sheet => sheet.key === key)
+  async function rotateSheet(key: number, quarters: number) {
+    const size = dims.current.get(key)
+    // Items on the page turn with it.
+    const turned = await Promise.all(present.map(async object => {
+      if (object.page !== key || !size) return object
+      const next = turnObject(object, size, quarters)
+      return next.kind === 'image' ? { ...next, src: await turnImage(next.src, next.format, quarters) } : next
+    }))
+    commitDoc(current => ({ ...current, objects: turned, sheets: current.sheets.map(sheet => sheet.key === key ? { ...sheet, rotate: (((sheet.rotate + quarters * 90) % 360) + 360) % 360 } : sheet) }))
+    if (size && quarters % 2) dims.current.set(key, { width: size.height, height: size.width })
+    setSelectedId(null)
+  }
+  function duplicateSheet(key: number) {
+    const index = sheets.findIndex(sheet => sheet.key === key)
+    if (index < 0) return
+    const copy = { ...sheets[index], key: ++nextKey.current }
+    const size = dims.current.get(key)
+    if (size) dims.current.set(copy.key, size)
+    commitDoc(current => ({
+      ...current,
+      sheets: [...current.sheets.slice(0, index + 1), copy, ...current.sheets.slice(index + 1)],
+      objects: [...current.objects, ...current.objects.filter(object => object.page === key).map(object => ({ ...object, id: newId(), page: copy.key }))],
+    }))
+    requestAnimationFrame(() => pages.current?.goToPage(index + 2))
+  }
+  function blankAfter(key: number) {
+    const index = sheets.findIndex(sheet => sheet.key === key)
+    const size = dims.current.get(key) ?? { width: 595.28, height: 841.89 }
+    const blank: Sheet = { key: ++nextKey.current, source: null, rotate: 0, width: size.width, height: size.height }
+    dims.current.set(blank.key, size)
+    commitDoc(current => ({ ...current, sheets: [...current.sheets.slice(0, index + 1), blank, ...current.sheets.slice(index + 1)] }))
+    requestAnimationFrame(() => pages.current?.goToPage(index + 2))
+  }
+  function deleteSheet(key: number) {
+    if (sheets.length < 2) return
+    const index = sheets.findIndex(sheet => sheet.key === key)
+    commitDoc(current => ({ ...current, sheets: current.sheets.filter(sheet => sheet.key !== key), objects: current.objects.filter(object => object.page !== key) }))
+    setSelectedId(null)
+    setToast(`Page ${index + 1} deleted. Use Undo to restore it.`)
+  }
+  function moveSheet(key: number, to: number) {
+    const from = sheets.findIndex(sheet => sheet.key === key)
+    if (from < 0 || from === to) return
+    commitDoc(current => {
+      const next = current.sheets.filter(sheet => sheet.key !== key)
+      next.splice(Math.max(0, Math.min(next.length, to)), 0, current.sheets[from])
+      return { ...current, sheets: next }
+    })
+    requestAnimationFrame(() => pages.current?.goToPage(to + 1))
+  }
+
+  /* ----- Form fields ----- */
+  // Read the fields of the pages around the one on screen, once per page and orientation.
+  const loading = useRef(new Set<string>())
+  useEffect(() => { loading.current.clear() }, [pdf])
+  const viewPage = view?.page ?? 1
+  useEffect(() => {
+    if (!pdf) return
+    for (const sheet of sheets.slice(Math.max(0, viewPage - 4), viewPage + 3)) {
+      const id = `${sheet.source}:${sheet.rotate}`
+      if (!sheet.source || loading.current.has(id)) continue
+      loading.current.add(id)
+      void pdf.getPage(sheet.source)
+        .then(page => readWidgets(page, (page.rotate + sheet.rotate) % 360))
+        .then(found => setWidgets(current => ({ ...current, [id]: found })))
+        .catch(() => loading.current.delete(id))
+    }
+  }, [pdf, sheets, viewPage])
+  const setField = useCallback((name: string, value: FieldValue) => {
+    commitDoc(current => current.fields[name] === value ? current : { ...current, fields: { ...current.fields, [name]: value } })
+  }, [commitDoc])
+  const currentSheet = sheets[viewPage - 1]
+  const fieldCount = currentSheet ? widgets[`${currentSheet.source}:${currentSheet.rotate}`]?.length ?? 0 : 0
+
+  /* ----- Full screen ----- */
+  async function toggleFullscreen() {
+    const next = !fullscreen
+    if (isAndroid) { await setImmersive(next).catch(() => {}); setFullscreen(next); return }
+    try {
+      if (next) await document.documentElement.requestFullscreen()
+      else if (document.fullscreenElement) await document.exitFullscreen()
+    } catch { setToast('Full screen is not available here.') }
+  }
+  useEffect(() => {
+    if (isAndroid) return
+    const sync = () => setFullscreen(!!document.fullscreenElement)
+    document.addEventListener('fullscreenchange', sync)
+    return () => document.removeEventListener('fullscreenchange', sync)
+  }, [])
+  useEffect(() => () => { if (isAndroid) void setImmersive(false).catch(() => {}) }, [])
+  useEffect(() => {
+    if (file) return
+    if (isAndroid) void setImmersive(false).catch(() => {})
+    else if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
+    setFullscreen(false)
+  }, [file])
+  useZoomControls(!!pdf, pages)
   function placeImage(src: string, format: 'png' | 'jpg', width: number, height: number, label: string, share = 0.4) {
     const { page, dims: size } = centerOfView()
     if (!size) return
@@ -298,41 +423,54 @@ export default function Editor({ initialFile, onSuccess }: { initialFile?: File;
     let h = w * aspect
     if (h > 0.6) { h = 0.6; w = h / aspect }
     const object: EditorObject = { id: newId(), kind: 'image', page, x: (1 - w) / 2, y: (1 - h) / 2, w, h, src, format, label }
-    commit([...history.present, object])
+    commit([...present, object])
     setSelectedId(object.id)
     setTool('select')
     setToast(`${label} added to page ${page}. Drag to move it.`)
   }
 
   /* ----- Edit existing text ----- */
-  function textItems(page: number) {
-    let entry = textCache.current.get(page)
-    if (!entry && pdf) {
+  /** Text lines of a displayed page that read left to right on screen, in fractions of the page. */
+  function textItems(key: number) {
+    const sheet = sheetOf(key)
+    const id = `${sheet?.source}:${sheet?.rotate}`
+    let entry = textCache.current.get(id)
+    if (!entry && pdf && sheet?.source) {
+      const source = sheet.source
+      const turn = sheet.rotate
       entry = (async () => {
-        const proxy = await pdf.getPage(page)
-        const viewport = proxy.getViewport({ scale: 1 })
+        const proxy = await pdf.getPage(source)
+        const viewport = proxy.getViewport({ scale: 1, rotation: (proxy.rotate + turn) % 360 })
         const content = await proxy.getTextContent()
         const items: TextItem[] = []
         for (const item of content.items) {
           if (!('str' in item) || !item.str.trim()) continue
           const [a, b, c, d, e, f] = item.transform
-          if (Math.abs(b) > 0.01 || Math.abs(c) > 0.01 || a <= 0 || d <= 0) continue // Only upright text.
-          const size = Math.hypot(c, d) || d
-          const [x1, y1] = viewport.convertToViewportPoint(e, f - size * 0.24)
-          const [x2, y2] = viewport.convertToViewportPoint(e + item.width, f + size * 0.95)
+          const along = Math.hypot(a, b)
+          const size = Math.hypot(c, d)
+          if (!along || !size) continue
+          const [ux, uy, vx, vy] = [a / along, b / along, c / size, d / size]
+          // Only text that runs left to right on screen can be retyped in an upright box.
+          const [sx, sy] = viewport.convertToViewportPoint(e, f)
+          const [tx, ty] = viewport.convertToViewportPoint(e + ux, f + uy)
+          if (!(tx - sx > 0) || Math.abs(ty - sy) > 0.02 * (tx - sx)) continue
+          const corners = [[-0.24, 0], [-0.24, item.width], [0.95, 0], [0.95, item.width]].map(([up, run]) =>
+            viewport.convertToViewportPoint(e + ux * run + vx * size * up, f + uy * run + vy * size * up))
+          const xs = corners.map(point => point[0])
+          const ys = corners.map(point => point[1])
           const family = content.styles[item.fontName]?.fontFamily ?? ''
           let name = ''
           try { name = String((proxy.commonObjs.get(item.fontName) as { name?: string } | undefined)?.name ?? '') } catch { /* font not loaded */ }
           items.push({
-            str: item.str, x: Math.min(x1, x2) / viewport.width, y: Math.min(y1, y2) / viewport.height,
-            w: Math.abs(x2 - x1) / viewport.width, h: Math.abs(y2 - y1) / viewport.height,
+            str: item.str, x: Math.min(...xs) / viewport.width, y: Math.min(...ys) / viewport.height,
+            w: (Math.max(...xs) - Math.min(...xs)) / viewport.width, h: (Math.max(...ys) - Math.min(...ys)) / viewport.height,
             size, font: /mono|courier/i.test(family + name) ? 'courier' : /serif/i.test(family) && !/sans/i.test(family) || /times|roman|georgia|garamond/i.test(name) ? 'times' : 'helvetica',
             bold: /bold|black|heavy|semibold/i.test(name), italic: /italic|oblique/i.test(name),
           })
         }
         return items
       })()
-      textCache.current.set(page, entry)
+      textCache.current.set(id, entry)
     }
     return entry ?? Promise.resolve([])
   }
@@ -350,7 +488,7 @@ export default function Editor({ initialFile, onSuccess }: { initialFile?: File;
     const fontSize = Math.round(item.h * size.height / 1.19 * 10) / 10
     const text: TextObject = { id: newId(), kind: 'text', page, x: item.x, y: item.y + (item.h * size.height - fontSize * 1.18) / size.height / 2, text: item.str, size: fontSize, font: item.font, bold: item.bold, italic: item.italic, color: ink }
     pending.current = { textId: text.id, coverId: coverObject.id, original: item.str }
-    setLive([...history.present, coverObject, text])
+    setLive([...present, coverObject, text])
     setSelectedId(text.id)
     setEditingId(text.id)
   }
@@ -359,17 +497,26 @@ export default function Editor({ initialFile, onSuccess }: { initialFile?: File;
   async function save() {
     if (editingId) finishEdit()
     if (!file || work.current) return
-    const marks = toMarks(history.present, dims.current)
-    if (!marks.length) { setToast('Add something to the page first.'); return }
+    if (!pdf) return
+    // Items refer to pages by key; the saved PDF numbers pages in their new order.
+    const order = new Map(sheets.map((sheet, index) => [sheet.key, index + 1]))
+    const placed = present.filter(object => order.has(object.page)).map(object => ({ ...object, page: order.get(object.page)! }))
+    const sizes = new Map<number, PageDims>()
+    sheets.forEach((sheet, index) => { const size = dims.current.get(sheet.key); if (size) sizes.set(index + 1, size) })
+    const marks = toMarks(placed, sizes)
+    const unchanged = sheets.length === pdf.numPages && sheets.every((sheet, index) => sheet.source === index + 1 && !sheet.rotate)
+    const plan = unchanged ? undefined : sheets.map(sheet => sheet.source ? { source: sheet.source, rotate: sheet.rotate } : { source: null, rotate: sheet.rotate, width: sheet.width, height: sheet.height })
+    const fields = Object.entries(doc.fields).map(([name, value]) => ({ name, value }))
+    if (!marks.length && !plan && !fields.length) { setToast('Make a change first.'); return }
     setError('')
     setOutput(undefined)
     setDialog('save')
-    const job = submit({ id: 'edit-pdf', files: [file], options: { marks } }, (stage, complete, total) => setStatus(total ? `${stage} (${complete} of ${total})` : stage))
+    const job = submit({ id: 'edit-pdf', files: [file], options: { marks, ...(plan ? { pages: plan } : {}), ...(fields.length ? { fields } : {}) } }, (stage, complete, total) => setStatus(total ? `${stage} (${complete} of ${total})` : stage))
     work.current = job
     try {
       const result = await job.result
       if (work.current !== job) return
-      setOutput(new File([Uint8Array.from(result.file.bytes).buffer], `${baseName}-edited.pdf`, { type: 'application/pdf' }))
+      setOutput(new File([result.file.bytes as Uint8Array<ArrayBuffer>], `${baseName}-edited.pdf`, { type: 'application/pdf' }))
       setDirty(false)
       onSuccess()
     } catch (cause) {
@@ -392,6 +539,19 @@ export default function Editor({ initialFile, onSuccess }: { initialFile?: File;
       else if (command && key === 'y') { event.preventDefault(); redo() }
       else if (command && key === 's') { event.preventDefault(); void save() }
       else if (command && key === 'd' && selected) { event.preventDefault(); duplicate() }
+      else if (command && (key === 'c' || key === 'x') && selected) {
+        event.preventDefault()
+        clipboard.current = selected
+        if (key === 'x') remove()
+      } else if (command && key === 'v' && clipboard.current) {
+        event.preventDefault()
+        const target = centerOfView().page
+        const source = clipboard.current
+        const copy = { ...(source.page === target ? translate(source, 0.02, 0.02) : source), id: newId(), page: target }
+        clipboard.current = copy
+        commit([...objects, copy])
+        setSelectedId(copy.id)
+      }
       else if ((event.key === 'Delete' || event.key === 'Backspace') && selected) { event.preventDefault(); remove() }
       else if (event.key === 'Escape') { if (selectedId) setSelectedId(null); else setTool('select') }
       else if (event.key === 'Enter' && selected?.kind === 'text') { event.preventDefault(); setEditingId(selected.id) }
@@ -411,13 +571,28 @@ export default function Editor({ initialFile, onSuccess }: { initialFile?: File;
     return () => removeEventListener('keydown', onKey)
   })
 
+  const none = useMemo<EditorObject[]>(() => [], [])
+  const byPage = useMemo(() => {
+    const groups = new Map<number, EditorObject[]>()
+    for (const object of objects) {
+      const list = groups.get(object.page)
+      if (list) list.push(object); else groups.set(object.page, [object])
+    }
+    return groups
+  }, [objects])
+  const noWidgets = useMemo<Widget[]>(() => [], [])
   const overlay = useCallback((page: number, info: { width: number; height: number; scale: number }) => {
     dims.current.set(page, { width: info.width, height: info.height })
-    return <Overlay page={page} dims={info} scale={info.scale} objects={objects.filter(object => object.page === page)} tool={tool} style={style}
-      selectedId={selectedId} editingId={editingId} onSelect={select} onCreate={create} onUpdate={update}
-      onEdit={id => setEditingId(id)} onFinishEdit={finishEdit} onEditTextAt={(p, x, y) => void editTextAt(p, x, y)} />
+    const sheet = sheets.find(item => item.key === page)
+    return <>
+      <Overlay page={page} dims={info} scale={info.scale} objects={byPage.get(page) ?? none} tool={tool} style={style}
+        selectedId={selectedId} editingId={editingId} onSelect={select} onCreate={create} onUpdate={update}
+        onEdit={id => setEditingId(id)} onFinishEdit={finishEdit} onEditTextAt={(p, x, y) => void editTextAt(p, x, y)} />
+      <FormLayer page={page} widgets={sheet ? widgets[`${sheet.source}:${sheet.rotate}`] ?? noWidgets : noWidgets} values={doc.fields} dims={info} scale={info.scale}
+        interactive={tool === 'select'} onChange={setField} />
+    </>
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [objects, tool, style, selectedId, editingId, history.present, pdf])
+  }, [byPage, none, tool, style, selectedId, editingId, present, pdf, sheets, widgets, doc.fields, setField])
 
   const activeTool = tools.find(item => item.id === tool)!
   const propsKind = selected?.kind ?? (tool === 'text' || tool === 'edit-text' ? 'text' : tool === 'highlight' ? 'highlight' : tool === 'marker' ? 'marker'
@@ -458,7 +633,7 @@ export default function Editor({ initialFile, onSuccess }: { initialFile?: File;
   /* ----- Landing ----- */
   if (!file) return <section className="wrap tool-page editor" aria-labelledby="editor-title">
     <h1 id="editor-title">PDF Editor</h1>
-    <p>Edit text, add your own, draw, highlight, white out, insert images and sign. Everything happens on this device.</p>
+    <p>Edit text, fill forms, sign, draw, highlight, white out, insert images, and rotate, reorder, add or delete pages. Everything happens on this device.</p>
     <div className="editor-upload"><Upload accept=".pdf" multiple={false} onFiles={files => {
       if (files.length !== 1) { setOpenError('Choose a single PDF.'); return }
       setOpenError('')
@@ -470,6 +645,8 @@ export default function Editor({ initialFile, onSuccess }: { initialFile?: File;
       <li><Pencil size={20} /><span><strong>Draw and annotate</strong> Pen, marker, highlighter, shapes, lines, arrows, ticks and crosses.</span></li>
       <li><SignatureIcon size={20} /><span><strong>Sign</strong> Draw, type or upload a signature and place it anywhere.</span></li>
       <li><ImagePlus size={20} /><span><strong>Images and whiteout</strong> Insert photos and logos, or cover content with the page colour.</span></li>
+      <li><FormInput size={20} /><span><strong>Fill forms</strong> Type into the PDF’s own form fields, tick boxes and pick options.</span></li>
+      <li><Files size={20} /><span><strong>Organise pages</strong> Rotate, reorder, duplicate, insert blank pages or delete pages.</span></li>
     </ul>
     <p className="hint">Edits are added to a new copy. Whiteout and Edit text cover the original content visually; the covered text remains in the file underneath, so do not use them to remove confidential information.</p>
   </section>
@@ -480,14 +657,16 @@ export default function Editor({ initialFile, onSuccess }: { initialFile?: File;
       <button type="button" className="viewer-tool" aria-label="Close editor" onClick={requestClose}><ArrowLeft size={21} /></button>
       <h1 className="sr-only">PDF Editor</h1>
       <p className="ed-title" title={file.name}>{file.name}</p>
-      <button type="button" className="viewer-tool ed-desktop" aria-pressed={sidebar} aria-label={sidebar ? 'Hide pages' : 'Show pages'} onClick={() => setSidebar(!sidebar)}><PanelLeft size={20} /></button>
+      <button type="button" className="viewer-tool" aria-pressed={sidebar} aria-label={sidebar ? 'Hide pages' : 'Show pages'} title="Pages" onClick={() => setSidebar(!sidebar)}><Files size={20} /></button>
       <button type="button" className="viewer-tool ed-desktop" aria-label="Zoom out" onClick={() => pages.current?.zoomBy(0.8)}><ZoomOut size={20} /></button>
       <button type="button" className="viewer-tool ed-desktop ed-zoom" aria-label="Fit to width" onClick={() => pages.current?.setZoom('width')}>{view?.percent ?? 100}%</button>
       <button type="button" className="viewer-tool ed-desktop" aria-label="Zoom in" onClick={() => pages.current?.zoomBy(1.25)}><ZoomIn size={20} /></button>
+      <button type="button" className="viewer-tool" aria-label={fullscreen ? 'Exit full screen' : 'Full screen'} title={fullscreen ? 'Exit full screen' : 'Full screen'} onClick={() => void toggleFullscreen()}>
+        {fullscreen ? <Minimize2 size={20} /> : <Maximize2 size={20} />}</button>
       <span className="ed-sep ed-desktop" aria-hidden="true" />
       <button type="button" className="viewer-tool" aria-label="Undo" disabled={!history.past.length && !live} onClick={undo}><Undo2 size={20} /></button>
       <button type="button" className="viewer-tool" aria-label="Redo" disabled={!history.future.length} onClick={redo}><Redo2 size={20} /></button>
-      <button type="button" className="button primary ed-save" disabled={!history.present.length || !!status} onClick={() => void save()}><Download size={18} /> Save</button>
+      <button type="button" className="button primary ed-save" disabled={doc === original.current || !!status} onClick={() => void save()}><Download size={18} /> Save</button>
     </header>
 
     <div className="ed-tools" role="toolbar" aria-label="Editing tools">
@@ -512,17 +691,20 @@ export default function Editor({ initialFile, onSuccess }: { initialFile?: File;
           <button type="button" className="ed-mini" aria-label="Duplicate" onClick={duplicate}><Copy size={17} /></button>
           <button type="button" className="ed-mini ed-danger" aria-label="Delete" onClick={() => remove()}><Trash2 size={17} /></button>
         </div>
-      </> : <>{properties}<p className="ed-hint">{activeTool.hint}</p></>}
+      </> : <>{properties}<p className="ed-hint">{tool === 'select' && fieldCount ? `This page has ${fieldCount} form ${fieldCount === 1 ? 'field' : 'fields'}: tap one to fill it in. ` : ''}{activeTool.hint}</p></>}
     </div>
 
     <div className="ed-body">
       <div className="ed-main">
-        {pdf ? <PdfPages ref={pages} document={pdf} doubleTapZoom={false} onState={setView} overlay={overlay} className={tool === 'select' ? 'ed-pages' : 'ed-pages ed-drawing'} />
+        {pdf && sheets.length ? <PdfPages ref={pages} document={pdf} sheets={sheets} forms doubleTapZoom={false} onState={setView} overlay={overlay} className={tool === 'select' ? 'ed-pages' : 'ed-pages ed-drawing'} />
           : openError ? <div className="viewer-message"><p className="error" role="alert">{openError}</p><button type="button" className="button outline" onClick={closeWorkspace}>Choose another PDF</button></div>
           : <p className="viewer-message" role="status">Opening PDF…</p>}
         {pdf && view && <div className="ed-pagechip" aria-live="polite">Page {view.page} of {view.numPages}</div>}
       </div>
-      {pdf && sidebar && <Suspense fallback={<aside className="pdf-sidebar" />}><Sidebar document={pdf} page={view?.page ?? 1} rotation={0} onSelect={page => pages.current?.goToPage(page)} /></Suspense>}
+      {pdf && sidebar && sheets.length > 0 && <Suspense fallback={<aside className="pdf-sidebar" />}><PagePanel document={pdf} sheets={sheets} current={view?.page ?? 1}
+        onGo={page => { pages.current?.goToPage(page); if (matchMedia('(max-width: 760px)').matches) setSidebar(false) }}
+        onRotate={(key, quarters) => void rotateSheet(key, quarters)} onDuplicate={duplicateSheet} onBlank={blankAfter} onDelete={deleteSheet} onMove={moveSheet}
+        onClose={() => setSidebar(false)} /></Suspense>}
     </div>
 
     {toast && <div className="ed-toast" role="status">{toast}</div>}

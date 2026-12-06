@@ -11,11 +11,13 @@ Free, open-source document tools that process your files on your device. The 0.2
 | Platform / channel | Download | Details |
 | --- | --- | --- |
 | Windows / stable 0.1.2 | [Installer EXE](https://github.com/geek007git/PDF-Probe/releases/download/v0.1.2/PDF-Probe-0.1.2-windows-x64-Setup.exe) / [Portable EXE](https://github.com/geek007git/PDF-Probe/releases/download/v0.1.2/PDF-Probe-0.1.2-windows-x64-Portable.exe) | Published stable version; does not include the new OCR edition |
-| Windows / OCR preview 0.2.0-rc.1 | [Installer EXE](https://github.com/geek007git/PDF-Probe/releases/download/v0.2.0-rc.1/PDF-Probe-0.2.0-rc.1-windows-x64-Setup.exe) / [Portable EXE](https://github.com/geek007git/PDF-Probe/releases/download/v0.2.0-rc.1/PDF-Probe-0.2.0-rc.1-windows-x64-Portable.exe) | Offline OCR and the current document workspace; unsigned |
-| Android / mobile UI preview 0.2.0-rc.2 | [Download APK](https://github.com/geek007git/PDF-Probe/releases/download/v0.2.0-rc.2/PDF-Probe-0.2.0-rc.2-android-debug.apk) | About 81 MB; debug-signed test build; [installation steps below](#android-apk) |
-| macOS / Linux | [Stable release downloads](https://github.com/geek007git/PDF-Probe/releases/tag/v0.1.2) | New OCR builds for these platforms are not attached to the preview |
+| Windows / preview 0.2.0-rc.4 | [Installer EXE](https://github.com/geek007git/PDF-Probe/releases/download/v0.2.0-rc.4/PDF-Probe-0.2.0-rc.4-windows-x64-Setup.exe) / [Portable EXE](https://github.com/geek007git/PDF-Probe/releases/download/v0.2.0-rc.4/PDF-Probe-0.2.0-rc.4-windows-x64-Portable.exe) | New editor, full-screen viewer, editable PDF to Word and in-app updates; unsigned |
+| Android / preview 0.2.0-rc.4 | [Download APK](https://github.com/geek007git/PDF-Probe/releases/download/v0.2.0-rc.4/PDF-Probe-0.2.0-rc.4-android-debug.apk) | Debug-signed test build with in-app updates; [installation steps below](#android-apk) |
+| macOS / Linux / preview 0.2.0-rc.4 | [Release page](https://github.com/geek007git/PDF-Probe/releases/tag/v0.2.0-rc.4) | DMG and AppImage are built and attached automatically a little after the release appears |
 
-**[Android UI preview](https://github.com/geek007git/PDF-Probe/releases/tag/v0.2.0-rc.2)** / [Android checksum](https://github.com/geek007git/PDF-Probe/releases/download/v0.2.0-rc.2/PDF-Probe-0.2.0-rc.2-android-debug.apk.sha256) / [Windows OCR preview](https://github.com/geek007git/PDF-Probe/releases/tag/v0.2.0-rc.1) / [Windows checksums](https://github.com/geek007git/PDF-Probe/releases/download/v0.2.0-rc.1/SHA256SUMS-0.2.0-rc.1.txt) / [All releases](https://github.com/geek007git/PDF-Probe/releases)
+**[0.2.0-rc.4 release](https://github.com/geek007git/PDF-Probe/releases/tag/v0.2.0-rc.4)** / [Checksums](https://github.com/geek007git/PDF-Probe/releases/download/v0.2.0-rc.4/SHA256SUMS-0.2.0-rc.4.txt) / [All releases](https://github.com/geek007git/PDF-Probe/releases)
+
+**Updates:** installed apps (Windows, macOS, Linux and Android) check GitHub for a newer release about twice a day and offer it. Open **Install & updates** to check now or turn automatic checks off. On Windows the update downloads, is checked against its published SHA-256 and the installer starts. On Android the APK opens in your browser to download and install. Only the public release list is requested; no documents or personal details are sent. The website version always runs the newest release.
 
 On Windows, download the installer, run it and open **PDF Probe**. Choose the portable EXE to run without installing. Document processing works offline. Windows packages are unsigned.
 
@@ -81,7 +83,9 @@ Run the built app with `npm run preview`. To exercise offline support, open the 
 - Run the operation and download the verified result. Split and page image exports produce a ZIP. To split by ranges, enter one group per line. Compression reports actual byte counts and returns the original bytes if the attempted rewrite grows the document.
 - Compare PDF takes two files and compares selectable text by page position. The report includes SHA-256 fingerprints. You can also compare rendered page appearance. Enable text excerpts only if you want the extracted text in the report.
 
-Page-copy tools work on static, unencrypted PDFs and may omit document-level structure. PDF to TXT extracts selectable text. Crop changes the visible page boundary. See the [capability matrix](docs/CAPABILITIES.md).
+Page-copy tools work on static, unencrypted PDFs and may omit document-level structure. PDF to TXT extracts selectable text.
+
+**PDF to Word** rebuilds the PDF as an editable Word document by default: real text in paragraphs that reflow when you type, with fonts, sizes, bold, italic, colours, headings (in Word's navigation pane), bulleted and numbered lists, tables with their borders and shading, two-column layouts as Word columns, links, images and charts, page sizes and margins, and running headers and footers with live page numbers. Fonts are matched to the closest font Word has. Scanned pages have no text to rebuild; use **OCR & scans → Scan to Word** for those. **Page pictures** mode is still available when you need an exact visual copy that is not editable, and **Plain text only** gives just the words. Crop changes the visible page boundary. See the [capability matrix](docs/CAPABILITIES.md).
 
 ## Recognize scans with OCR
 
@@ -97,8 +101,10 @@ Open Editor and choose a PDF. The editor opens full screen with the pages at scr
 
 - **Edit text**: tap a line of existing text to retype it. The old text is covered with a matching background, and the new text uses the nearest standard font, size and colour.
 - **Add text**, **Sign** (draw, type or upload a signature), **Draw**, **Marker**, **Highlight**, **Whiteout**, **Box**, **Ellipse**, **Line**, **Arrow**, **Tick**, **Cross** and **Image**.
-- With **Select**, move items, resize them with the handles, duplicate them or delete them. Colour, size, font, bold, italic and opacity are in the bar under the tools.
-- Pinch or Ctrl+scroll to zoom. Undo and redo cover every change. **Save** downloads or shares the edited copy.
+- With **Select**, move items, resize them with the handles, duplicate them or delete them. Ctrl+C, Ctrl+X and Ctrl+V copy, cut and paste an item, including onto another page. Colour, size, font, bold, italic and opacity are in the bar under the tools.
+- **Fill forms**: if the PDF has form fields, type into text fields, tick boxes and choose options directly on the page with **Select**. Filled values are saved into the PDF's own fields. Digitally signed and XFA-only forms cannot be changed.
+- **Pages**: open the page panel to rotate, duplicate, insert a blank page after, move up or down, drag to reorder, or delete the current page. Items you added turn and move with their page. Deleted pages are removed from the saved file, not just hidden.
+- Pinch, Ctrl+scroll or Ctrl+plus/minus to zoom the pages; Ctrl+0 fits the width. The interface itself never scales. The full-screen button hides the browser or system bars. Undo and redo cover every change, including page and form changes. **Save** downloads or shares the edited copy.
 
 Text in scripts the standard PDF fonts cannot encode, such as Hindi, is placed as an image. The original page contents stay in the file under the edits, so whiteout hides text visually but does not remove it: do not use it to hide sensitive information. Signatures are visible marks and carry no digital certificate.
 

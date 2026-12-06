@@ -146,6 +146,9 @@ function rasterizeText(object: TextObject, page: PageDims): PdfMark {
 }
 
 export function toMarks(objects: EditorObject[], pages: Map<number, PageDims>): PdfMark[] {
+  // The same picture placed several times (such as a signature on every page) shares one byte array, so the PDF embeds it once.
+  const decoded = new Map<string, Uint8Array<ArrayBuffer>>()
+  const bytesOf = (src: string) => { let bytes = decoded.get(src); if (!bytes) { bytes = dataBytes(src); decoded.set(src, bytes) } return bytes }
   const marks: PdfMark[] = []
   for (const object of objects) {
     const page = pages.get(object.page)
@@ -170,7 +173,7 @@ export function toMarks(objects: EditorObject[], pages: Map<number, PageDims>): 
         marks.push({ kind: 'ink', page: object.page, strokes: object.strokes, color: object.color, strokeWidth: object.strokeWidth, opacity: object.opacity, multiply: object.marker })
         break
       case 'image':
-        marks.push({ kind: 'image', page: object.page, x: object.x, y: object.y, width: object.w, height: object.h, format: object.format, data: dataBytes(object.src) })
+        marks.push({ kind: 'image', page: object.page, x: object.x, y: object.y, width: object.w, height: object.h, format: object.format, data: bytesOf(object.src) })
         break
     }
   }
@@ -232,4 +235,61 @@ export function sampleColors(canvas: HTMLCanvasElement | undefined, rect: Rect) 
     }
     return { background, ink: best > 60 ? ink : fallback.ink }
   } catch { return fallback }
+}
+
+/**
+ * Moves an object with its page when the page turns clockwise by quarter turns. Shapes, lines and drawings turn exactly;
+ * text stays upright, centred where it was; pictures turn with their pixels (see turnImage).
+ */
+export function turnObject(object: EditorObject, page: PageDims, quarters: number): EditorObject {
+  let result = object
+  let dims = page
+  for (let turn = 0; turn < ((quarters % 4) + 4) % 4; turn++) {
+    const p = (x: number, y: number): [number, number] => [1 - y, x]
+    const next = { width: dims.height, height: dims.width }
+    switch (result.kind) {
+      case 'line': case 'arrow': {
+        const [x1, y1] = p(result.x1, result.y1)
+        const [x2, y2] = p(result.x2, result.y2)
+        result = { ...result, x1, y1, x2, y2 }
+        break
+      }
+      case 'ink':
+        result = { ...result, strokes: result.strokes.map(stroke => {
+          const out: number[] = []
+          for (let i = 0; i < stroke.length; i += 2) out.push(...p(stroke[i], stroke[i + 1]))
+          return out
+        }) }
+        break
+      case 'text': {
+        const box = bounds(result, dims)
+        const [cx, cy] = p(box.x + box.w / 2, box.y + box.h / 2)
+        const size = textSize(result)
+        result = { ...result, x: cx - size.width / next.width / 2, y: cy - size.height / next.height / 2 }
+        break
+      }
+      default:
+        result = { ...result, x: 1 - result.y - result.h, y: result.x, w: result.h, h: result.w }
+    }
+    dims = next
+  }
+  return result
+}
+
+/** Turns a picture clockwise by quarter turns. */
+export async function turnImage(src: string, format: 'png' | 'jpg', quarters: number) {
+  const turns = ((quarters % 4) + 4) % 4
+  if (!turns) return src
+  const image = new Image()
+  image.src = src
+  await image.decode()
+  const [w, h] = [image.naturalWidth, image.naturalHeight]
+  const canvas = document.createElement('canvas')
+  canvas.width = turns % 2 ? h : w
+  canvas.height = turns % 2 ? w : h
+  const context = canvas.getContext('2d')!
+  context.translate(canvas.width / 2, canvas.height / 2)
+  context.rotate(turns * Math.PI / 2)
+  context.drawImage(image, -w / 2, -h / 2)
+  return canvas.toDataURL(format === 'jpg' ? 'image/jpeg' : 'image/png', 0.92)
 }
