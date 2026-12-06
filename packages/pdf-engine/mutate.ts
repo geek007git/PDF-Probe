@@ -1,5 +1,5 @@
-import { PDFDocument, PDFName, PDFArray, PDFDict, StandardFonts, degrees, rgb } from '@cantoo/pdf-lib'
-import type { PDFPage } from '@cantoo/pdf-lib'
+import { PDFDocument, PDFName, PDFArray, PDFDict, StandardFonts, degrees, rgb, BlendMode, LineCapStyle, LineJoinStyle, setLineJoin } from '@cantoo/pdf-lib'
+import type { PDFFont, PDFImage, PDFPage } from '@cantoo/pdf-lib'
 import { JobError, pageIndices } from './input.ts'
 import type { OperationId } from '../operation-registry/index.ts'
 import { pdfMark } from '../operation-registry/index.ts'
@@ -44,6 +44,10 @@ async function copy(source: PDFDocument, indices: number[], target?: PDFDocument
   pages.forEach(page => result.addPage(page))
   return result
 }
+
+/** Line height and first-baseline offset, as multiples of the font size, shared with the editor preview. */
+const LINE_HEIGHT = 1.2
+const baseline = { helvetica: 0.93, times: 0.92, courier: 0.86 } as const
 
 function visibleBox(page: PDFPage) {
   const crop = page.getCropBox()
@@ -144,8 +148,14 @@ export async function mutate(id: OperationId, files: readonly Blob[], options: R
   switch (id) {
     case 'edit-pdf': {
       const marks = pdfMark.array().parse(options.marks)
-      const normal = await pdf.embedFont(StandardFonts.Helvetica)
-      const italic = await pdf.embedFont(StandardFonts.TimesRomanItalic)
+      const fonts = new Map<string, PDFFont>()
+      const font = async (name: StandardFonts) => {
+        let embedded = fonts.get(name)
+        if (!embedded) { embedded = await pdf.embedFont(name); fonts.set(name, embedded) }
+        return embedded
+      }
+      const normal = await font(StandardFonts.Helvetica)
+      const italic = await font(StandardFonts.TimesRomanItalic)
       for (const [index, mark] of marks.entries()) {
         if (mark.page > count) throw new JobError('input', 'A mark refers to a page outside this PDF.')
         const page = pdf.getPage(mark.page - 1)
@@ -154,36 +164,125 @@ export async function mutate(id: OperationId, files: readonly Blob[], options: R
         const turned = angle === 90 || angle === 270
         const width = turned ? box.height : box.width
         const height = turned ? box.width : box.height
-        const color = rgb(...(mark.color.slice(1).match(/../g)!.map(channel => parseInt(channel, 16) / 255) as [number, number, number]))
-        const u = mark.x * width
-        let v = (1 - mark.y) * height
-        const origin = () => {
+        const colorOf = (hex: string) => rgb(...(hex.slice(1).match(/../g)!.map(channel => parseInt(channel, 16) / 255) as [number, number, number]))
+        // Maps a point measured from the displayed page's top-left corner, in points, to PDF user space.
+        const map = (u: number, down: number) => {
+          const v = height - down
           const [x, y] = angle === 90 ? [box.width - v, u] : angle === 180 ? [box.width - u, box.height - v] : angle === 270 ? [v, box.height - u] : [u, v]
-          return { x: box.x + x, y: box.y + y, rotate: degrees(angle) }
+          return { x: box.x + x, y: box.y + y }
         }
-        if ('text' in mark) {
-          const font = mark.kind === 'signature' ? italic : normal
+        // pdf-lib draws SVG paths with a flipped y axis; pass mapped points with y negated.
+        const point = (u: number, down: number) => { const { x, y } = map(u, down); return `${x.toFixed(3)} ${(-y).toFixed(3)}` }
+        if (mark.kind === 'text' || mark.kind === 'signature') {
+          const color = colorOf(mark.color)
+          const u = mark.x * width
+          let v = (1 - mark.y) * height
+          const origin = () => {
+            const [x, y] = angle === 90 ? [box.width - v, u] : angle === 180 ? [box.width - u, box.height - v] : angle === 270 ? [v, box.height - u] : [u, v]
+            return { x: box.x + x, y: box.y + y, rotate: degrees(angle) }
+          }
+          const face = mark.kind === 'signature' ? italic : normal
           try {
-            if (font.widthOfTextAtSize(mark.text, mark.size) > width - u || mark.size > v) {
+            if (face.widthOfTextAtSize(mark.text, mark.size) > width - u || mark.size > v) {
               throw new JobError('input', 'Some text extends past the page. Move it or use a smaller font.')
             }
             v -= mark.size
-            page.drawText(mark.text, { ...origin(), size: mark.size, font, color })
+            page.drawText(mark.text, { ...origin(), size: mark.size, font: face, color })
           } catch (error) {
             if (error instanceof JobError) throw error
             throw new JobError('input', 'The built-in font cannot display one or more characters.')
           }
-        } else {
+        } else if (mark.kind === 'rectangle' || mark.kind === 'highlight') {
+          const color = colorOf(mark.color)
           if (mark.x + mark.width > 1.00000001 || mark.y + mark.height > 1.00000001) {
             throw new JobError('input', 'A shape extends past the page. Move it or reduce its size.')
           }
-          v -= mark.height * height
+          const { x, y } = map(mark.x * width, (mark.y + mark.height) * height)
           page.drawRectangle({
-            ...origin(), width: mark.width * width, height: mark.height * height,
+            x, y, rotate: degrees(angle), width: mark.width * width, height: mark.height * height,
             ...(mark.kind === 'highlight' ? { color, opacity: 0.28 } : { borderColor: color, borderWidth: 1.5 }),
           })
+        } else if (mark.kind === 'textbox') {
+          const name = {
+            helvetica: [StandardFonts.Helvetica, StandardFonts.HelveticaBold, StandardFonts.HelveticaOblique, StandardFonts.HelveticaBoldOblique],
+            times: [StandardFonts.TimesRoman, StandardFonts.TimesRomanBold, StandardFonts.TimesRomanItalic, StandardFonts.TimesRomanBoldItalic],
+            courier: [StandardFonts.Courier, StandardFonts.CourierBold, StandardFonts.CourierOblique, StandardFonts.CourierBoldOblique],
+          }[mark.font][(mark.bold ? 1 : 0) + (mark.italic ? 2 : 0)]
+          const face = await font(name)
+          const lines = mark.text.replace(/\r\n?/g, '\n').split('\n')
+          for (const [line, text] of lines.entries()) {
+            if (!text.trim()) continue
+            const { x, y } = map(mark.x * width, mark.y * height + mark.size * baseline[mark.font] + line * mark.size * LINE_HEIGHT)
+            try {
+              page.drawText(text, { x, y, rotate: degrees(angle), size: mark.size, font: face, color: colorOf(mark.color), opacity: mark.opacity })
+            } catch {
+              throw new JobError('input', 'The built-in fonts cannot display one or more characters.')
+            }
+          }
+        } else if (mark.kind === 'shape') {
+          const [left, top, w, h] = [mark.x * width, mark.y * height, mark.width * width, mark.height * height]
+          let path: string
+          if (mark.shape === 'rect') {
+            path = `M ${point(left, top)} L ${point(left + w, top)} L ${point(left + w, top + h)} L ${point(left, top + h)} Z`
+          } else {
+            const [cx, cy, rx, ry, k] = [left + w / 2, top + h / 2, w / 2, h / 2, 0.5522847498]
+            path = `M ${point(cx + rx, cy)} C ${point(cx + rx, cy + k * ry)} ${point(cx + k * rx, cy + ry)} ${point(cx, cy + ry)}` +
+              ` C ${point(cx - k * rx, cy + ry)} ${point(cx - rx, cy + k * ry)} ${point(cx - rx, cy)}` +
+              ` C ${point(cx - rx, cy - k * ry)} ${point(cx - k * rx, cy - ry)} ${point(cx, cy - ry)}` +
+              ` C ${point(cx + k * rx, cy - ry)} ${point(cx + rx, cy - k * ry)} ${point(cx + rx, cy)} Z`
+          }
+          if (!mark.fill && !(mark.stroke && mark.strokeWidth > 0)) continue
+          page.drawSvgPath(path, {
+            x: 0, y: 0,
+            ...(mark.fill ? { color: colorOf(mark.fill), opacity: mark.opacity } : {}),
+            ...(mark.stroke && mark.strokeWidth > 0 ? { borderColor: colorOf(mark.stroke), borderWidth: mark.strokeWidth, borderOpacity: mark.opacity } : {}),
+            ...(mark.multiply ? { blendMode: BlendMode.Multiply } : {}),
+          })
+        } else if (mark.kind === 'line') {
+          const [x1, y1, x2, y2] = [mark.x1 * width, mark.y1 * height, mark.x2 * width, mark.y2 * height]
+          const length = Math.hypot(x2 - x1, y2 - y1)
+          if (length < 0.01) continue
+          const head = mark.arrow ? Math.min(length * 0.6, Math.max(7, mark.strokeWidth * 4)) : 0
+          const [dx, dy] = [(x2 - x1) / length, (y2 - y1) / length]
+          // Stop the shaft inside the arrowhead so its square end does not show past the tip.
+          const [ex, ey] = [x2 - dx * head * 0.7, y2 - dy * head * 0.7]
+          page.drawSvgPath(`M ${point(x1, y1)} L ${point(ex, ey)}`, {
+            x: 0, y: 0, borderColor: colorOf(mark.color), borderWidth: mark.strokeWidth, borderOpacity: mark.opacity, borderLineCap: LineCapStyle.Round,
+          })
+          if (head) {
+            const [bx, by] = [x2 - dx * head, y2 - dy * head]
+            const [nx, ny] = [-dy * head * 0.5, dx * head * 0.5]
+            page.drawSvgPath(`M ${point(x2, y2)} L ${point(bx + nx, by + ny)} L ${point(bx - nx, by - ny)} Z`, {
+              x: 0, y: 0, color: colorOf(mark.color), opacity: mark.opacity,
+            })
+          }
+        } else if (mark.kind === 'ink') {
+          page.pushOperators(setLineJoin(LineJoinStyle.Round))
+          for (const stroke of mark.strokes) {
+            const points: Array<[number, number]> = []
+            for (let i = 0; i < stroke.length; i += 2) points.push([stroke[i] * width, stroke[i + 1] * height])
+            let path = `M ${point(...points[0])}`
+            if (points.length === 1) path += ` L ${point(points[0][0] + 0.01, points[0][1])}`
+            // Quadratic segments through midpoints give the same smooth curve the editor draws.
+            for (let i = 1; i < points.length - 1; i++) {
+              const middle: [number, number] = [(points[i][0] + points[i + 1][0]) / 2, (points[i][1] + points[i + 1][1]) / 2]
+              path += ` Q ${point(...points[i])} ${point(...middle)}`
+            }
+            if (points.length > 1) path += ` L ${point(...points[points.length - 1])}`
+            page.drawSvgPath(path, {
+              x: 0, y: 0, borderColor: colorOf(mark.color), borderWidth: mark.strokeWidth, borderOpacity: mark.opacity, borderLineCap: LineCapStyle.Round,
+              ...(mark.multiply ? { blendMode: BlendMode.Multiply } : {}),
+            })
+          }
+          page.pushOperators(setLineJoin(LineJoinStyle.Miter))
+        } else {
+          let image: PDFImage
+          try { image = mark.format === 'png' ? await pdf.embedPng(mark.data) : await pdf.embedJpg(mark.data) }
+          catch { throw new JobError('input', 'An inserted image could not be read. Use a PNG or JPEG image.') }
+          const { x, y } = map(mark.x * width, (mark.y + mark.height) * height)
+          page.drawImage(image, { x, y, rotate: degrees(angle), width: mark.width * width, height: mark.height * height })
         }
-        progress('Applying marks', index + 1, marks.length)
+        progress('Applying edits', index + 1, marks.length)
       }
       break
     }

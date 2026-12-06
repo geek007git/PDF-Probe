@@ -173,6 +173,39 @@ test('PDF Editor writes text and shapes only to selected pages', async () => {
   await assert.rejects(execute({ id: 'edit-pdf', files: [source], options: { marks: [{ ...marks[0], x: 0.99 }] } }), /past the page/)
 })
 
+test('PDF Editor objects are drawn inside the visible page, including rotated pages', async () => {
+  const shapes = (page: number) => [
+    { kind: 'textbox', page, x: 0.1, y: 0.1, text: 'Line one\nLine two', size: 14, font: 'times', bold: true, italic: false, color: '#112233', opacity: 1 },
+    { kind: 'shape', page, shape: 'ellipse', x: 0.2, y: 0.3, width: 0.3, height: 0.2, fill: '#ffeeaa', stroke: '#224488', strokeWidth: 2, opacity: 0.8, multiply: false },
+    { kind: 'shape', page, shape: 'rect', x: 0.6, y: 0.6, width: 0.3, height: 0.3, fill: '#ffff00', stroke: null, strokeWidth: 0, opacity: 0.4, multiply: true },
+    { kind: 'line', page, x1: 0.05, y1: 0.95, x2: 0.95, y2: 0.05, color: '#ff0000', strokeWidth: 3, opacity: 1, arrow: true },
+    { kind: 'ink', page, strokes: [[0.1, 0.5, 0.2, 0.55, 0.3, 0.5, 0.4, 0.6]], color: '#000000', strokeWidth: 2, opacity: 1, multiply: false },
+    { kind: 'image', page, x: 0.7, y: 0.05, width: 0.2, height: 0.1, format: 'png', data: new Uint8Array(png) },
+  ]
+  const marks = [...shapes(1), ...shapes(2)]
+  const { file } = await execute({ id: 'edit-pdf', files: [source], options: { marks } })
+  const after = await descriptions(file.bytes)
+  const before = await descriptions(input)
+  for (const index of [0, 1]) {
+    assert.ok(after[index].content.startsWith(before[index].content) || after[index].content.includes(before[index].content))
+    const added = after[index].content.slice(after[index].content.indexOf(before[index].content) + before[index].content.length)
+    assert.match(added, /4C696E65206F6E65/i) // "Line one"
+    assert.match(added, /4C696E652074776F/i) // "Line two"
+    assert.match(added, / Do\b/)
+    assert.match(added, /\/Multiply|gs/)
+    // Every path point lies within the visible page box (paths are drawn with a flipped y axis).
+    const { x, y, width, height } = after[index].crop
+    const points = [...added.matchAll(/(-?[\d.]+) (-?[\d.]+) [ml]\b/g)].map(match => [Number(match[1]), -Number(match[2])])
+    assert.ok(points.length > 10)
+    for (const [px, py] of points) {
+      assert.ok(px >= x - 0.5 && px <= x + width + 0.5 && py >= y - 0.5 && py <= y + height + 0.5, `point ${px},${py} outside page ${index + 1}`)
+    }
+  }
+  assert.equal(after[1].rotation, 90)
+  assert.deepEqual(after[2], before[2])
+  await assert.rejects(execute({ id: 'edit-pdf', files: [source], options: { marks: [{ ...marks[5], data: new Uint8Array([1, 2, 3]) }] } }), /image could not be read/)
+})
+
 test('PNG import writes a PDF with image paints and native page dimensions', async () => {
   const result = await execute({ id: 'png-to-pdf', files: [asBlob(png), asBlob(png)], options: {} })
   const pages = await descriptions(result.file.bytes)

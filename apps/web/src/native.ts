@@ -10,7 +10,12 @@ export async function updateSystemBars(theme: string) {
 const DocumentSave = registerPlugin<{
   save(options: { path: string; name: string; mime: string }): Promise<void>
   print(options: { title: string }): Promise<void>
+  immersive(options: { enabled: boolean }): Promise<void>
 }>('DocumentSave')
+/** Hides Android's status and navigation bars; a swipe from the edge shows them briefly. */
+export async function setImmersive(enabled: boolean) {
+  if (isAndroid) await DocumentSave.immersive({ enabled })
+}
 export async function printDocument(title: string) {
   if (isAndroid) await DocumentSave.print({ title })
   else window.print()

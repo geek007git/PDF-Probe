@@ -4,6 +4,11 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.Context;
 import android.print.PrintManager;
+import android.view.Window;
+import android.view.WindowManager;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.activity.result.ActivityResult;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -26,6 +31,28 @@ public class DocumentSavePlugin extends Plugin {
                 call.resolve();
             } catch (Exception error) {
                 call.reject("Could not open printing", error);
+            }
+        });
+    }
+
+    @PluginMethod
+    public void immersive(PluginCall call) {
+        boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", false));
+        getActivity().runOnUiThread(() -> {
+            try {
+                Window window = getActivity().getWindow();
+                WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(window, window.getDecorView());
+                if (enabled) {
+                    controller.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                    controller.hide(WindowInsetsCompat.Type.systemBars());
+                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                } else {
+                    controller.show(WindowInsetsCompat.Type.systemBars());
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                }
+                call.resolve();
+            } catch (Exception error) {
+                call.reject("Could not change full screen mode", error);
             }
         });
     }

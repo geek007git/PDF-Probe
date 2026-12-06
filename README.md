@@ -93,7 +93,14 @@ This is a release candidate. See [OCR release notes and checks](docs/OCR-RELEASE
 
 ## Edit a PDF
 
-Open Editor and choose a PDF. Select a page and a position, then add text, a rectangle, an area highlight or a typed electronic signature. Undo and redo apply to staged marks. Create and download the edited copy. The original page contents remain in the file. Typed signatures add a visible mark and carry no certificate.
+Open Editor and choose a PDF. The editor opens full screen with the pages at screen sharpness. Pick a tool and work directly on the page:
+
+- **Edit text**: tap a line of existing text to retype it. The old text is covered with a matching background, and the new text uses the nearest standard font, size and colour.
+- **Add text**, **Sign** (draw, type or upload a signature), **Draw**, **Marker**, **Highlight**, **Whiteout**, **Box**, **Ellipse**, **Line**, **Arrow**, **Tick**, **Cross** and **Image**.
+- With **Select**, move items, resize them with the handles, duplicate them or delete them. Colour, size, font, bold, italic and opacity are in the bar under the tools.
+- Pinch or Ctrl+scroll to zoom. Undo and redo cover every change. **Save** downloads or shares the edited copy.
+
+Text in scripts the standard PDF fonts cannot encode, such as Hindi, is placed as an image. The original page contents stay in the file under the edits, so whiteout hides text visually but does not remove it: do not use it to hide sensitive information. Signatures are visible marks and carry no digital certificate.
 
 ## Use Writer
 

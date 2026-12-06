@@ -29,11 +29,37 @@ const position = {
   page: z.number().int().positive(), x: z.number().min(0).max(1), y: z.number().min(0).max(1),
   color: z.string().regex(/^#[a-f\d]{6}$/i),
 }
+const color = z.string().regex(/^#[a-f\d]{6}$/i)
+const unit = z.number().min(-0.5).max(1.5)
+const opacity = z.number().min(0.05).max(1).default(1)
 export const pdfMark = z.discriminatedUnion('kind', [
   z.object({ ...position, kind: z.literal('text'), text: z.string().trim().min(1).max(240), size: z.number().min(6).max(96) }),
   z.object({ ...position, kind: z.literal('signature'), text: z.string().trim().min(1).max(120), size: z.number().min(6).max(96) }),
   z.object({ ...position, kind: z.literal('rectangle'), width: z.number().gt(0).max(1), height: z.number().gt(0).max(1) }),
   z.object({ ...position, kind: z.literal('highlight'), width: z.number().gt(0).max(1), height: z.number().gt(0).max(1) }),
+  // Editor objects. Positions are fractions of the visible page, measured from its top-left corner as displayed.
+  z.object({
+    kind: z.literal('textbox'), page: position.page, x: unit, y: unit, color, opacity,
+    text: z.string().min(1).max(5000), size: z.number().min(4).max(200),
+    font: z.enum(['helvetica', 'times', 'courier']).default('helvetica'), bold: z.boolean().default(false), italic: z.boolean().default(false),
+  }).strict(),
+  z.object({
+    kind: z.literal('shape'), page: position.page, shape: z.enum(['rect', 'ellipse']), x: unit, y: unit,
+    width: z.number().gt(0).max(2), height: z.number().gt(0).max(2),
+    fill: color.nullable(), stroke: color.nullable(), strokeWidth: z.number().min(0).max(60), opacity, multiply: z.boolean().default(false),
+  }).strict(),
+  z.object({
+    kind: z.literal('line'), page: position.page, x1: unit, y1: unit, x2: unit, y2: unit, color, opacity,
+    strokeWidth: z.number().gt(0).max(60), arrow: z.boolean().default(false),
+  }).strict(),
+  z.object({
+    kind: z.literal('ink'), page: position.page, color, opacity, strokeWidth: z.number().gt(0).max(80), multiply: z.boolean().default(false),
+    strokes: z.array(z.array(unit).min(2).max(40_000).refine(points => points.length % 2 === 0, 'Ink points come in x, y pairs.')).min(1).max(400),
+  }).strict(),
+  z.object({
+    kind: z.literal('image'), page: position.page, x: unit, y: unit, width: z.number().gt(0).max(2), height: z.number().gt(0).max(2),
+    format: z.enum(['png', 'jpg']), data: z.instanceof(Uint8Array).refine(bytes => bytes.length > 0 && bytes.length <= 25_000_000, 'Images must be under 25 MB.'),
+  }).strict(),
 ])
 export type PdfMark = z.infer<typeof pdfMark>
 
@@ -83,7 +109,7 @@ export const registry = {
   'crop-pdf': tool('Crop PDF', 'Trim the visible margins of every page by the same amount.', 'Edit PDF', params.crop),
   'add-page-numbers': tool('Add page numbers', 'Place consecutive page numbers in the visible footer.', 'Edit PDF'),
   'add-watermark': tool('Add watermark', 'Place your own translucent text stamp on every page.', 'Edit PDF', params.watermark),
-  'edit-pdf': tool('Edit PDF', 'Place text, shapes and a typed electronic signature on a PDF.', 'Edit PDF', z.object({ marks: z.array(pdfMark).min(1) }).strict()),
+  'edit-pdf': tool('Edit PDF', 'Add and edit text, draw, highlight, white out, insert images and sign a PDF.', 'Edit PDF', z.object({ marks: z.array(pdfMark).min(1).max(5000) }).strict()),
 } satisfies Record<string, ReturnType<typeof tool>>
 
 export type OperationId = keyof typeof registry

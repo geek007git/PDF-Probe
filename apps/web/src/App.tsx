@@ -103,6 +103,22 @@ export function App() {
       delete document.documentElement.dataset.keyboard
     }
   }, [])
+  // Publish the real header and bottom-navigation heights for full-height workspaces.
+  useEffect(() => {
+    const header = document.querySelector<HTMLElement>('.site-header')
+    const nav = document.querySelector<HTMLElement>('.mobile-nav')
+    const root = document.documentElement
+    const measure = () => {
+      if (header) root.style.setProperty('--header-height', `${header.getBoundingClientRect().height}px`)
+      if (nav) root.style.setProperty('--nav-height', `${getComputedStyle(nav).display === 'none' ? 0 : nav.getBoundingClientRect().height}px`)
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    if (header) observer.observe(header)
+    if (nav) observer.observe(nav)
+    addEventListener('resize', measure)
+    return () => { observer.disconnect(); removeEventListener('resize', measure) }
+  }, [])
   useEffect(() => {
     document.title = tool ? `${tool.name} | PDF Probe` : route === 'viewer' ? 'PDF Viewer | PDF Probe' : route === 'writer' ? 'Writer | PDF Probe' : route === 'word-fidelity' ? 'Edit Word text and page layout | PDF Probe' : route === 'install' ? 'Install PDF Probe' : 'PDF Probe | Free, private PDF tools'
   }, [route, tool])

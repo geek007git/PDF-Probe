@@ -5,16 +5,12 @@ import type { PDFDocumentProxy } from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
 import { pageIndices } from '../../../packages/pdf-engine/input'
 import { pdfAssets } from '../../../packages/pdf-engine/assets'
-import type { PdfMark } from '../../../packages/operation-registry/index'
 
 GlobalWorkerOptions.workerSrc = workerUrl
 
-function CanvasPage({ document, number, width, marks, onPlace }: {
-  document: PDFDocumentProxy; number: number; width: number; marks?: PdfMark[]; onPlace?: (x: number, y: number) => void
-}) {
+function CanvasPage({ document, number, width }: { document: PDFDocumentProxy; number: number; width: number }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const [error, setError] = useState('')
-  const [pageSize, setPageSize] = useState<{ width: number; height: number }>()
   useEffect(() => {
     let ended = false
     let cancel: (() => void) | undefined
@@ -24,37 +20,25 @@ function CanvasPage({ document, number, width, marks, onPlace }: {
       const canvas = ref.current
       if (ended || !canvas) return
       const base = page.getViewport({ scale: 1 })
-      if (onPlace) setPageSize({ width: base.width, height: base.height })
-      const scale = Math.min(width / base.width, Math.sqrt(4_000_000 / (base.width * base.height)), 4096 / Math.max(base.width, base.height))
-      const viewport = page.getViewport({ scale })
+      // Draw at the screen's pixel density so thumbnails stay sharp on high-density displays.
+      const cssScale = width / base.width
+      const ratio = Math.min(devicePixelRatio || 1, Math.sqrt(4_000_000 / (base.width * base.height)) / cssScale)
+      const viewport = page.getViewport({ scale: cssScale * ratio })
       canvas.width = Math.ceil(viewport.width)
       canvas.height = Math.ceil(viewport.height)
-      const task = page.render({ canvas, viewport })
+      canvas.style.width = `${width}px`
+      const task = page.render({ canvas, viewport, background: '#ffffff' })
       cancel = () => task.cancel()
       await task.promise
     }
     void draw().catch(() => { if (!ended) setError('This page could not be rendered.') })
     return () => { ended = true; cancel?.() }
-  }, [document, number, width, !!onPlace])
-  const canvas = <canvas hidden={!!error} ref={ref} aria-label={`Preview of page ${number}`} onClick={event => {
-    const bounds = event.currentTarget.getBoundingClientRect()
-    onPlace?.((event.clientX - bounds.left) / bounds.width, (event.clientY - bounds.top) / bounds.height)
-  }} />
-  return <>{error && <span role="status">{error}</span>}{onPlace ? <div className="edit-page-preview">
-    {canvas}
-    {pageSize && !error && <svg className="edit-page-marks" viewBox={`0 0 ${pageSize.width} ${pageSize.height}`} preserveAspectRatio="none" aria-hidden="true">
-      {marks?.map((mark, index) => 'width' in mark
-        ? <rect key={index} x={mark.x * pageSize.width} y={mark.y * pageSize.height} width={mark.width * pageSize.width} height={mark.height * pageSize.height}
-            stroke={mark.kind === 'rectangle' ? mark.color : 'none'} strokeWidth="1.5" fill={mark.kind === 'highlight' ? mark.color : 'none'} fillOpacity="0.28" />
-        : <text key={index} x={mark.x * pageSize.width} y={mark.y * pageSize.height + mark.size} fill={mark.color} fontSize={mark.size}
-            fontFamily={mark.kind === 'signature' ? 'Times New Roman, serif' : 'Arial, sans-serif'} fontStyle={mark.kind === 'signature' ? 'italic' : 'normal'}>{mark.text}</text>)}
-    </svg>}
-  </div> : canvas}</>
+  }, [document, number, width])
+  return <>{error && <span role="status">{error}</span>}<canvas hidden={!!error} ref={ref} aria-label={`Preview of page ${number}`} /></>
 }
 
-export default function Preview({ file, organise = false, order, onOrder, marks, onPlace, onPage }: {
+export default function Preview({ file, organise = false, order, onOrder }: {
   file: File; organise?: boolean; order?: string; onOrder?: (pages: string) => void
-  marks?: PdfMark[]; onPlace?: (x: number, y: number) => void; onPage?: (page: number) => void
 }) {
   const [document, setDocument] = useState<PDFDocumentProxy>()
   const [error, setError] = useState('')
@@ -99,7 +83,6 @@ export default function Preview({ file, organise = false, order, onOrder, marks,
   useEffect(() => {
     if (organise && document && !order) onOrder?.(document.numPages === 1 ? '1' : `1-${document.numPages}`)
   }, [organise, document, order, onOrder])
-  useEffect(() => { onPage?.(page) }, [page, onPage])
 
   if (error) return <p role="alert" className="error">{error}</p>
   if (!document) return <p role="status">Reading PDF…</p>
@@ -112,8 +95,8 @@ export default function Preview({ file, organise = false, order, onOrder, marks,
       <span aria-live="polite">{Math.round(zoom * 100)}%</span>
       <button type="button" className="icon-button" onClick={() => setZoom(zoom + 0.25)} disabled={zoom >= 2} aria-label="Zoom in"><Plus size={18} /></button>
     </div>
-    <div className="page-stage" ref={stage}><CanvasPage key={`${page}-${zoom}-${stageWidth}`} document={document} number={page}
-      width={Math.max(1, Math.round(Math.min(600, stageWidth) * zoom))} marks={marks?.filter(mark => mark.page === page)} onPlace={onPlace} /></div>
+    <div className="page-stage" ref={stage}><CanvasPage document={document} number={page}
+      width={Math.max(1, Math.round(Math.min(600, stageWidth) * zoom))} /></div>
   </div>
 
   let pages: number[]
