@@ -4,8 +4,13 @@ export class JobError extends Error {
   readonly code: 'input' | 'unsupported' | 'resource' | 'processing'
   constructor(code: JobError['code'], message: string) {
     super(message)
+    this.name = 'JobError'
     this.code = code
   }
+}
+/** Works across bundle chunks, where a worker can hold its own copy of JobError. */
+export function isJobError(error: unknown): error is JobError {
+  return error instanceof JobError || (error instanceof Error && error.name === 'JobError' && typeof (error as JobError).code === 'string')
 }
 
 export function hasSignature(bytes: Uint8Array, format: Format) {

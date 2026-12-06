@@ -11,7 +11,12 @@ const DocumentSave = registerPlugin<{
   save(options: { path: string; name: string; mime: string }): Promise<void>
   print(options: { title: string }): Promise<void>
   immersive(options: { enabled: boolean }): Promise<void>
+  openDownload(options: { url: string }): Promise<void>
 }>('DocumentSave')
+/** Opens a PDF Probe release download in the browser, which saves the APK and offers to install it. */
+export async function openReleaseDownload(url: string) {
+  await DocumentSave.openDownload({ url })
+}
 /** Hides Android's status and navigation bars; a swipe from the edge shows them briefly. */
 export async function setImmersive(enabled: boolean) {
   if (isAndroid) await DocumentSave.immersive({ enabled })

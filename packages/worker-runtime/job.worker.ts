@@ -1,5 +1,5 @@
 import { execute } from './execute.ts'
-import { JobError } from '../pdf-engine/input.ts'
+import { isJobError } from '../pdf-engine/input.ts'
 import type { Request, Response } from './protocol.ts'
 
 let active = false
@@ -11,7 +11,7 @@ self.onmessage = async (event: MessageEvent<Request>) => {
     const result = await execute(event.data, (stage, completed, total) => send({ type: 'progress', stage, completed, total }))
     send({ type: 'result', result }, [result.file.bytes.buffer])
   } catch (error) {
-    const known = error instanceof JobError
+    const known = isJobError(error)
     const resources = error instanceof RangeError
     send({
       type: 'error',

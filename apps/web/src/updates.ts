@@ -1,5 +1,4 @@
-import { registerPlugin } from '@capacitor/core'
-import { isAndroid } from './native'
+import { isAndroid, openReleaseDownload } from './native'
 import { readPreference, writePreference } from './preferences'
 import { pickUpdate, readReleases, releasesApi } from './updates-core'
 import type { Platform, Release, ReleaseAsset } from './updates-core'
@@ -14,8 +13,6 @@ type DesktopUpdates = {
   onProgress(listener: (fraction: number) => void): () => void
 }
 declare global { interface Window { pdfProbeUpdates?: DesktopUpdates } }
-
-const AndroidUpdates = registerPlugin<{ openDownload(options: { url: string }): Promise<void> }>('DocumentSave')
 
 /** Only installed apps update themselves this way; the website is always current. */
 export function updatePlatform(): Platform | null {
@@ -53,6 +50,6 @@ export async function installUpdate(update: Available, onProgress: (fraction: nu
     const stop = window.pdfProbeUpdates.onProgress(onProgress)
     try { return await window.pdfProbeUpdates.install(update.asset) } finally { stop() }
   }
-  await AndroidUpdates.openDownload({ url: update.asset.url })
+  await openReleaseDownload(update.asset.url)
   return 'saved' as const
 }

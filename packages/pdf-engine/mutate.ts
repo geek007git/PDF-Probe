@@ -3,7 +3,7 @@ import {
   StandardFonts, degrees, rgb, BlendMode, LineCapStyle, LineJoinStyle, setLineJoin,
 } from '@cantoo/pdf-lib'
 import type { PDFFont, PDFImage, PDFObject, PDFPage } from '@cantoo/pdf-lib'
-import { JobError, pageIndices } from './input.ts'
+import { JobError, isJobError, pageIndices } from './input.ts'
 import type { OperationId } from '../operation-registry/index.ts'
 import { editOptions } from '../operation-registry/index.ts'
 import type { EditSheet, FormValue } from '../operation-registry/index.ts'
@@ -34,7 +34,7 @@ export async function rewriteInput(bytes: Uint8Array, allowForms = false) {
     }
     if (!pdf.getPageCount()) throw new JobError('input', 'This PDF has no pages.')
   } catch (error) {
-    if (error instanceof JobError) throw error
+    if (isJobError(error)) throw error
     throw new JobError('input', 'This PDF could not be read. Choose a valid PDF.')
   }
   return pdf
@@ -352,7 +352,7 @@ export async function mutate(id: OperationId, files: readonly Blob[], options: R
             v -= mark.size
             page.drawText(mark.text, { ...origin(), size: mark.size, font: face, color })
           } catch (error) {
-            if (error instanceof JobError) throw error
+            if (isJobError(error)) throw error
             throw new JobError('input', 'The built-in font cannot display one or more characters.')
           }
         } else if (mark.kind === 'rectangle' || mark.kind === 'highlight') {

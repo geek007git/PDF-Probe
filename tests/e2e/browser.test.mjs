@@ -56,7 +56,8 @@ for (const name of selected) {
       })
       const page = await context.newPage()
       await page.goto(base)
-      assert.match(await page.locator('h1').innerText(), /Every PDF tool/)
+      // The static page has a placeholder heading until the app starts.
+      await page.getByRole('heading', { level: 1, name: /Every PDF tool/ }).waitFor()
       await page.getByRole('searchbox').fill('merge')
       await page.getByRole('link', { name: /Merge PDF.*Combine/ }).click()
       await choose(page, files)
@@ -127,11 +128,20 @@ for (const name of selected) {
       changed.getPage(0).drawRectangle({ x: 180, y: 100, width: 12, height: 20, color: rgb(0, 0, 0) })
       await choose(page, [files[0], { ...files[1], buffer: Buffer.from(await changed.save()) }])
       await page.getByRole('checkbox', { name: 'Compare rendered page appearance' }).check()
-      const viewDiff = await download(page, 'Compare PDF')
-      const viewReport = await readFile(await viewDiff.path(), 'utf8')
-      assert.match(viewReport, /0 changed, 0 extra revised, 0 extra original, 2 matching/)
-      assert.match(viewReport, /Page 1  240 of 172800 sampled pixels differ at 72.0 DPI/)
-      assert.match(viewReport, /Page 2  Rendered pixels match at 72.0 DPI/)
+      // Visual comparison needs canvas in workers; where the browser lacks it, the user is told so plainly.
+      if (await page.evaluate(() => new Promise(resolve => {
+        const worker = new Worker(URL.createObjectURL(new Blob(['postMessage(typeof OffscreenCanvas)'])))
+        worker.onmessage = event => { resolve(event.data === 'function'); worker.terminate() }
+      }))) {
+        const viewDiff = await download(page, 'Compare PDF')
+        const viewReport = await readFile(await viewDiff.path(), 'utf8')
+        assert.match(viewReport, /0 changed, 0 extra revised, 0 extra original, 2 matching/)
+        assert.match(viewReport, /Page 1  240 of 172800 sampled pixels differ at 72.0 DPI/)
+        assert.match(viewReport, /Page 2  Rendered pixels match at 72.0 DPI/)
+      } else {
+        await page.getByRole('button', { name: 'Compare PDF', exact: true }).click()
+        assert.match(await page.getByRole('alert').innerText(), /Visual comparison requires a browser with worker canvas support/)
+      }
       await page.goto(base + '/extract-metadata/')
       const metadataFixture = await PDFDocument.load(alpha)
       metadataFixture.setTitle('Synthetic PDF Probe title')
