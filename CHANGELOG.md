@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0-rc.5 - Android layout and stability preview
+
+- Fixed narrow-screen PDF controls, full-width mobile search and wide-phone landscape layouts.
+- Preserved editor tool accessible names when landscape labels are hidden and enlarged PDF touch targets.
+- Corrected keyboard detection during rotation and signature-dialog spacing for display cutouts.
+- Spaced the process action using the measured navigation height.
+- Added 16 phone orientation/layout checks covering 280px screens, tablets, repeated rotation, 200% text, cutouts, dialogs, Writer and OCR.
+- Included the PDF render failure, scroll scheduling, rapid-preview and touch-cancellation fixes.
+- Incremented Android versionCode to 5. The test APK uses a different debug signing key from published rc.4; export drafts before uninstalling an incompatible older build. Physical Android qualification remains pending.
+
 ## 0.2.0-rc.2 - Android interface preview
 
 - Added a compact phone home screen and persistent Tools, Viewer, Editor and Writer navigation.

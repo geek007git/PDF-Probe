@@ -666,16 +666,16 @@ export default function Editor({ initialFile, onSuccess }: { initialFile?: File;
       <span className="ed-sep ed-desktop" aria-hidden="true" />
       <button type="button" className="viewer-tool" aria-label="Undo" disabled={!history.past.length && !live} onClick={undo}><Undo2 size={20} /></button>
       <button type="button" className="viewer-tool" aria-label="Redo" disabled={!history.future.length} onClick={redo}><Redo2 size={20} /></button>
-      <button type="button" className="button primary ed-save" disabled={doc === original.current || !!status} onClick={() => void save()}><Download size={18} /> Save</button>
+      <button type="button" className="button primary ed-save" aria-label="Save" disabled={doc === original.current || !!status} onClick={() => void save()}><Download size={18} /><span>Save</span></button>
     </header>
 
     <div className="ed-tools" role="toolbar" aria-label="Editing tools">
-      {tools.slice(0, 3).map(item => <button key={item.id} type="button" className="ed-tool" aria-pressed={tool === item.id} onClick={() => { setTool(item.id); setSelectedId(null) }}>{item.icon}<span>{item.label}</span></button>)}
-      <button type="button" className="ed-tool" onClick={() => { if (signature) placeImage(signature.src, 'png', signature.width, signature.height, 'Signature', 0.28); else setDialog('signature') }}>
+      {tools.slice(0, 3).map(item => <button key={item.id} type="button" className="ed-tool" aria-label={item.label} title={item.label} aria-pressed={tool === item.id} onClick={() => { setTool(item.id); setSelectedId(null) }}>{item.icon}<span>{item.label}</span></button>)}
+      <button type="button" className="ed-tool" aria-label={signature ? 'Signature' : 'Sign'} title={signature ? 'Signature' : 'Sign'} onClick={() => { if (signature) placeImage(signature.src, 'png', signature.width, signature.height, 'Signature', 0.28); else setDialog('signature') }}>
         <SignatureIcon size={20} /><span>{signature ? 'Signature' : 'Sign'}</span></button>
-      {tools.slice(3).map(item => <button key={item.id} type="button" className="ed-tool" aria-pressed={tool === item.id} onClick={() => { setTool(item.id); setSelectedId(null) }}>{item.icon}<span>{item.label}</span></button>)}
-      <button type="button" className="ed-tool" onClick={() => imageInput.current?.click()}><ImagePlus size={20} /><span>Image</span></button>
-      {signature && <button type="button" className="ed-tool" onClick={() => setDialog('signature')}><SignatureIcon size={20} /><span>New sign</span></button>}
+      {tools.slice(3).map(item => <button key={item.id} type="button" className="ed-tool" aria-label={item.label} title={item.label} aria-pressed={tool === item.id} onClick={() => { setTool(item.id); setSelectedId(null) }}>{item.icon}<span>{item.label}</span></button>)}
+      <button type="button" className="ed-tool" aria-label="Image" title="Image" onClick={() => imageInput.current?.click()}><ImagePlus size={20} /><span>Image</span></button>
+      {signature && <button type="button" className="ed-tool" aria-label="New sign" title="New sign" onClick={() => setDialog('signature')}><SignatureIcon size={20} /><span>New sign</span></button>}
       <input ref={imageInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp" hidden onChange={event => {
         const picked = event.currentTarget.files?.[0]
         event.currentTarget.value = ''

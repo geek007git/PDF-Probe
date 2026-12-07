@@ -12,7 +12,7 @@ Free, open-source document tools that process your files on your device. The 0.2
 | --- | --- | --- |
 | Windows / stable 0.1.2 | [Installer EXE](https://github.com/geek007git/PDF-Probe/releases/download/v0.1.2/PDF-Probe-0.1.2-windows-x64-Setup.exe) / [Portable EXE](https://github.com/geek007git/PDF-Probe/releases/download/v0.1.2/PDF-Probe-0.1.2-windows-x64-Portable.exe) | Published stable version; does not include the new OCR edition |
 | Windows / preview 0.2.0-rc.4 | [Installer EXE](https://github.com/geek007git/PDF-Probe/releases/download/v0.2.0-rc.4/PDF-Probe-0.2.0-rc.4-windows-x64-Setup.exe) / [Portable EXE](https://github.com/geek007git/PDF-Probe/releases/download/v0.2.0-rc.4/PDF-Probe-0.2.0-rc.4-windows-x64-Portable.exe) | New editor, full-screen viewer, editable PDF to Word and in-app updates; unsigned |
-| Android / preview 0.2.0-rc.4 | [Download APK](https://github.com/geek007git/PDF-Probe/releases/download/v0.2.0-rc.4/PDF-Probe-0.2.0-rc.4-android-debug.apk) | Debug-signed test build with in-app updates; [installation steps below](#android-apk) |
+| Android / preview 0.2.0-rc.5 | [Download APK](https://github.com/geek007git/PDF-Probe/releases/download/v0.2.0-rc.5/PDF-Probe-0.2.0-rc.5-android-debug.apk) | Debug-signed test build with in-app updates; [installation steps below](#android-apk) |
 | macOS / Linux / preview 0.2.0-rc.4 | [Release page](https://github.com/geek007git/PDF-Probe/releases/tag/v0.2.0-rc.4) | DMG and AppImage are built and attached automatically a little after the release appears |
 
 **[0.2.0-rc.4 release](https://github.com/geek007git/PDF-Probe/releases/tag/v0.2.0-rc.4)** / [Checksums](https://github.com/geek007git/PDF-Probe/releases/download/v0.2.0-rc.4/SHA256SUMS-0.2.0-rc.4.txt) / [All releases](https://github.com/geek007git/PDF-Probe/releases)
@@ -27,15 +27,15 @@ On Windows, download the installer, run it and open **PDF Probe**. Choose the po
 
 ## Android APK
 
-**[New mobile interface preview (0.2.0-rc.2)](https://github.com/geek007git/PDF-Probe/releases/tag/v0.2.0-rc.2)** / [Screenshots and device-testing scope](docs/MOBILE-UI.md)
+**[Phone layout and stability preview (0.2.0-rc.5)](https://github.com/geek007git/PDF-Probe/releases/tag/v0.2.0-rc.5)** / [Screenshots and device-testing scope](docs/MOBILE-UI.md)
 
-Bottom navigation, larger touch controls, a compact file workspace, touch-friendly OCR languages and Android safe-area support are included in this version. It targets Samsung, Motorola, Poco, Redmi and Vivo screen layouts; physical testing on those brands remains pending.
+Improved portrait/landscape layouts, narrow-screen PDF controls, 200% text support, bottom navigation, larger touch controls, a compact file workspace, touch-friendly OCR languages and Android safe-area support are included in this version. It targets Samsung, Motorola, Poco, Redmi and Vivo screen layouts; physical testing on those brands remains pending.
 
-1. [Download the test APK](https://github.com/geek007git/PDF-Probe/releases/download/v0.2.0-rc.2/PDF-Probe-0.2.0-rc.2-android-debug.apk) on your Android phone, or copy it from your computer.
+1. [Download the test APK](https://github.com/geek007git/PDF-Probe/releases/download/v0.2.0-rc.5/PDF-Probe-0.2.0-rc.5-android-debug.apk) on your Android phone, or copy it from your computer.
 2. Open the APK from Files or Downloads. If Android asks, allow installation from that browser or file manager, then tap **Install**.
 3. Open **PDF Probe**, select a document and choose a tool. The PDF/Word engines and all ten OCR language models are included. **Download** opens Android's save picker; **Share file** opens its share sheet.
 
-Keep Android System WebView current. Real-phone picker, offline OCR, printing and low-memory checks are still required. A future APK signed with a different key may require uninstalling this test build, which removes its saved drafts. [Build / signing instructions](docs/ANDROID.md) / [OCR limitations](docs/OCR-RELEASE.md)
+Keep Android System WebView current. Real-phone picker, offline OCR, printing and low-memory checks are still required. The rc.5 APK has a different debug signing key from published rc.4. Export drafts and other work before uninstalling an incompatible older test build; uninstalling removes its app data. [Build / signing instructions](docs/ANDROID.md) / [OCR limitations](docs/OCR-RELEASE.md)
 
 ## Documentation
 

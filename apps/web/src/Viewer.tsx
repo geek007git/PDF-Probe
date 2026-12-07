@@ -281,7 +281,7 @@ export default function Viewer({ initialFile, onEdit }: { initialFile?: File; on
       </div>
       {pdf && sidebar && <Suspense fallback={<aside className="pdf-sidebar" />}><Sidebar document={pdf} page={state?.page ?? 1} rotation={rotation} onSelect={page => {
         pages.current?.goToPage(page)
-        if (matchMedia('(max-width: 760px)').matches) setSidebar(false)
+        if (matchMedia('(max-width: 760px), (max-height: 500px) and (pointer: coarse)').matches) setSidebar(false)
       }} /></Suspense>}
     </div>
 

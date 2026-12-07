@@ -82,14 +82,18 @@ export function App() {
   useEffect(() => {
     const viewport = window.visualViewport
     let availableHeight = viewport?.height ?? innerHeight
+    let availableWidth = innerWidth
     const typing = () => document.activeElement instanceof HTMLElement && document.activeElement.matches('input:not([type="checkbox"], [type="radio"]), textarea, [contenteditable="true"]')
     const update = () => {
       const height = viewport?.height ?? innerHeight
-      if (!typing()) availableHeight = height
+      // Rotation and split-screen resizing establish a new baseline, even with
+      // a focused field. A keyboard changes height without changing width.
+      if (!typing() || innerWidth !== availableWidth) availableHeight = height
+      availableWidth = innerWidth
       document.documentElement.dataset.keyboard = String(typing() && (viewport?.scale ?? 1) === 1 && availableHeight - height > 140)
     }
     const focus = () => requestAnimationFrame(update)
-    const rotate = () => { availableHeight = viewport?.height ?? innerHeight; update() }
+    const rotate = () => { availableWidth = innerWidth; availableHeight = viewport?.height ?? innerHeight; update() }
     viewport?.addEventListener('resize', update)
     addEventListener('resize', update)
     addEventListener('orientationchange', rotate)

@@ -30,7 +30,7 @@
 .writer-footer { font-size: .9rem; border-top: 1px solid var(--line); align-items: baseline; }
 .writer-status:not(:empty), .writer-recover { margin-top: 12px; }
 .writer-recover { justify-content: start; background: var(--surface); border-radius: 9px; padding: 10px 12px; }
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
   .writer { padding-block: 22px 30px; }
   .writer h1 { font-size: 2.3rem; }
   .writer-heading { gap: 20px; }
