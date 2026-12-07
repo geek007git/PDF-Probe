@@ -10,6 +10,8 @@ The rc.4 [CI run](https://github.com/geek007git/PDF-Probe/actions/runs/476287590
 
 The test runner is now pinned to Playwright 1.64.1, avoiding the [Firefox role-selector crash introduced in 1.65](https://github.com/microsoft/playwright/issues/43967). It includes upstream fixes for [Chromium offline state after navigation](https://github.com/microsoft/playwright/pull/42925) and [WebKit service-worker navigation while offline](https://github.com/microsoft/playwright/pull/42894). Offline reload and conversion assertions remain enabled in all three engines. Image-export tests detect worker canvas support: supported engines must produce and validate the actual rendered image; engines without it must display the capability error and still pass PNG/JPEG-to-PDF conversion checks. Windows WebKit's worker-canvas limitation remains a product limitation, not successful image-export qualification.
 
+The Writer reload test waits for the asynchronous IndexedDB transaction to contain the edited text before navigating away, then verifies restoration through the UI. A completed export download does not imply that the independent draft transaction has committed.
+
 ### Earlier preview results
 
 The first GitHub CI run for the OCR/Android preview passed installation, the high-severity audit gate, type checking, all 26 unit tests and the production build. Its full browser run passed 7 of 10 suites. [Run and failure logs](https://github.com/geek007git/PDF-Probe/actions/runs/47505777160).

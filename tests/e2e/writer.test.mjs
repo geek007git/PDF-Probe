@@ -53,6 +53,19 @@ for (const name of selected) {
         await exported.saveAs('.test-output/writer-roundtrip.docx')
         await page.pdf({ path: '.test-output/writer-print.pdf', preferCSSPageSize: true })
       }
+      // Downloads can finish before the asynchronous IndexedDB draft transaction.
+      // Reload only after the content we intend to restore is actually persisted.
+      await page.waitForFunction(() => new Promise((resolve, reject) => {
+        const request = indexedDB.open('pdf-probe-writer', 1)
+        request.onerror = () => reject(request.error)
+        request.onsuccess = () => {
+          const db = request.result
+          const transaction = db.transaction('drafts', 'readonly')
+          const draft = transaction.objectStore('drafts').get('working')
+          transaction.oncomplete = () => { db.close(); resolve(draft.result?.html.includes('Added text') === true) }
+          transaction.onabort = () => { db.close(); reject(transaction.error) }
+        }
+      }))
       await page.reload()
       await page.getByRole('button', { name: 'Restore draft' }).click()
       assert.match(await body.innerText(), /Added text/)
