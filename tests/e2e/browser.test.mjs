@@ -58,6 +58,13 @@ for (const name of selected) {
       await page.goto(base)
       // The static page has a placeholder heading until the app starts.
       await page.getByRole('heading', { level: 1, name: /Every PDF tool/ }).waitFor()
+      const workerCanvas = await page.evaluate(() => new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(new Blob(['postMessage(typeof OffscreenCanvas === "function")']))
+        const worker = new Worker(url)
+        const cleanup = () => { worker.terminate(); URL.revokeObjectURL(url) }
+        worker.onmessage = event => { cleanup(); resolve(event.data === true) }
+        worker.onerror = event => { cleanup(); reject(new Error(event.message)) }
+      }))
       await page.getByRole('searchbox').fill('merge')
       await page.getByRole('link', { name: /Merge PDF.*Combine/ }).click()
       await choose(page, files)
@@ -129,10 +136,7 @@ for (const name of selected) {
       await choose(page, [files[0], { ...files[1], buffer: Buffer.from(await changed.save()) }])
       await page.getByRole('checkbox', { name: 'Compare rendered page appearance' }).check()
       // Visual comparison needs canvas in workers; where the browser lacks it, the user is told so plainly.
-      if (await page.evaluate(() => new Promise(resolve => {
-        const worker = new Worker(URL.createObjectURL(new Blob(['postMessage(typeof OffscreenCanvas)'])))
-        worker.onmessage = event => { resolve(event.data === 'function'); worker.terminate() }
-      }))) {
+      if (workerCanvas) {
         const viewDiff = await download(page, 'Compare PDF')
         const viewReport = await readFile(await viewDiff.path(), 'utf8')
         assert.match(viewReport, /0 changed, 0 extra revised, 0 extra original, 2 matching/)
@@ -173,6 +177,27 @@ for (const name of selected) {
       for (const format of ['png', 'jpg']) {
         await page.goto(base + '/pdf-to-' + format + '/')
         await choose(page, files[0])
+        if (!workerCanvas) {
+          // Windows WebKit has no worker canvas. Verify the supported error path,
+          // then still exercise image-to-PDF using a real main-thread canvas image.
+          await page.getByRole('button', { name: 'PDF to ' + format.toUpperCase(), exact: true }).click()
+          assert.match(await page.getByRole('alert').innerText(), /This browser cannot export page images/)
+          const base64 = await page.evaluate(format => {
+            const canvas = document.createElement('canvas')
+            canvas.width = 540; canvas.height = 720
+            const context = canvas.getContext('2d')
+            context.fillStyle = 'white'; context.fillRect(0, 0, 540, 720)
+            context.fillStyle = 'red'; context.fillRect(100, 350, 80, 60)
+            return canvas.toDataURL(format === 'png' ? 'image/png' : 'image/jpeg').split(',')[1]
+          }, format)
+          await page.goto(base + '/' + format + '-to-pdf/')
+          await choose(page, { name: 'page.' + format, mimeType: format === 'png' ? 'image/png' : 'image/jpeg', buffer: Buffer.from(base64, 'base64') })
+          const converted = await download(page, format.toUpperCase() + ' to PDF')
+          const convertedPdf = await PDFDocument.load(await readFile(await converted.path()))
+          assert.equal(convertedPdf.getPageCount(), 1)
+          assert.deepEqual(convertedPdf.getPage(0).getSize(), { width: 540, height: 720 })
+          continue
+        }
         const imageZip = await download(page, 'PDF to ' + format.toUpperCase())
         const images = unzipSync(await readFile(await imageZip.path()))
         assert.deepEqual(Object.keys(images), ['page-1.' + format, 'page-2.' + format])
