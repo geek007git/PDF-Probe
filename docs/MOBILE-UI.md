@@ -32,6 +32,14 @@ node --test tests/e2e/mobile-ui.test.mjs
 
 Set `PDF_PROBE_BROWSERS=chromium` and `PDF_PROBE_CHANNEL=chrome` to use installed Chrome on Windows. The main browser and OCR suites continue to check processing behavior.
 
+## December 7 rendering fixes
+
+The Android stability pass stops continuous retries after a page canvas fails, keeps the visible page range updating while a draw is running, and resumes pending draws after detail rendering. Released pages no longer start delayed canvas/text work. Cancelled touches clear pending taps and settle pinch transforms. Tool previews give each draw its own canvas and keep the previous image visible until its replacement is ready, avoiding canvas reuse races during page, zoom and viewport changes.
+
+Local verification: production build and TypeScript check, 34 unit tests, and 25 distinct installed-Chrome browser checks passed. These include the ten-size touch matrix, simulated native save/share, 300-page scrolling, editing/forms, OCR/offline use, PDF-to-Word and Writer. Three regression checks cover simulated canvas allocation failure without endless retries, cancelled taps/pinches, and rapid tool-preview changes. These are browser checks; physical Android qualification below remains pending.
+
+The updated local `0.2.0-rc.4` debug APK compiled successfully; its v2 signature and all ten packaged OCR model hashes verified. This is a local test rebuild, not a newly published release. On this Windows build, `ANDROID_USER_HOME` was set to `.android-tools/user` and the sandbox-started Gradle daemon was stopped before rebuilding outside the sandbox.
+
 ## Physical device checks
 
 Before a stable release, test on representative Samsung, Motorola, Poco, Redmi and Vivo hardware with current and older supported WebViews. Check camera cutouts, both gesture and three-button navigation, system font/display scaling, each keyboard, file pickers, Save/Share, printing, screen rotation and low-memory OCR. Check foldable/multi-window resizing where applicable. Screenshots and desktop touch simulation do not replace those checks.

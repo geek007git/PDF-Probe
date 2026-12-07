@@ -60,6 +60,7 @@ const MAX_CANVAS = memory <= 2 ? 3_000_000 : coarse ? 5_000_000 : 12_000_000
 const MAX_SIDE = 8192
 
 type Slot = {
+  failed?: boolean
   canvas?: HTMLCanvasElement
   resolution: number
   /** Which sheet and orientation the drawing shows. */
@@ -100,6 +101,7 @@ export default function PdfPages({
   const gesture = useRef<Gesture | null>(null)
   const settleTimer = useRef(0)
   const busy = useRef<object | null>(null)
+  const pendingPump = useRef(false)
   const disposed = useRef(false)
   const pumpRef = useRef<() => void>(() => {})
   const callbacks = useRef({ onState, onTap, onTextLayer })
@@ -335,6 +337,7 @@ export default function PdfPages({
       callbacks.current.onTextLayer?.(number, null)
     }
     slot.links?.remove()
+    hosts.current.get(number)?.classList.remove('pdf-failed')
     slots.current.delete(number)
     if (slot.source) void proxies.current.get(slot.source)?.then(page => page.cleanup()).catch(() => {})
   }
@@ -361,6 +364,8 @@ export default function PdfPages({
       return
     }
     const page = await getPage(sheet.source)
+    if (slots.current.get(number) !== slot || disposed.current) return
+    const signature = sigOf(number)
     const angle = turn(number, page)
     const view = page.getViewport({ scale: 1, rotation: angle })
     const viewport = page.getViewport({ scale: (box.width / view.width) * resolution, rotation: angle })
@@ -384,7 +389,7 @@ export default function PdfPages({
     if (slot.canvas) { slot.canvas.width = 0; slot.canvas.height = 0; slot.canvas.replaceWith(canvas) } else host.prepend(canvas)
     slot.canvas = canvas
     slot.resolution = resolution * box.width
-    slot.sig = sigOf(number)
+    slot.sig = signature
   }
 
   async function renderDetail(number: number, slot: Slot) {
@@ -409,6 +414,7 @@ export default function PdfPages({
     const area = (x1 - x0) * (y1 - y0)
     if (area * k * k > MAX_CANVAS) k = Math.sqrt(MAX_CANVAS / area)
     const page = await getPage(sheet.source)
+    if (slots.current.get(number) !== slot || disposed.current) return
     const angle = turn(number, page)
     const view = page.getViewport({ scale: 1, rotation: angle })
     const pageScale = (box.width / view.width) * k
@@ -439,6 +445,7 @@ export default function PdfPages({
     const host = hosts.current.get(number)?.parentElement
     if (!host || slot.text || !slot.source) return
     const page = await getPage(slot.source)
+    if (slots.current.get(number) !== slot || disposed.current) return
     const div = window.document.createElement('div')
     div.className = 'textLayer'
     const layer = new TextLayer({
@@ -493,7 +500,7 @@ export default function PdfPages({
       } else continue
       div.append(link)
     }
-    if (slots.current.get(number) === slot) host.append(div)
+    if (slots.current.get(number) === slot && !disposed.current) host.append(div)
   }
 
   function jumpTo(page: number) {
@@ -503,13 +510,15 @@ export default function PdfPages({
   }
 
   const pump = useCallback(async () => {
-    if (busy.current || gesture.current || disposed.current || !layoutRef.current) return
+    if (gesture.current || disposed.current || !layoutRef.current) return
     const { first, last, center, from, to } = visibleRange()
     if (last < first) return
     setCurrent(center)
     setMounted(previous => previous.from === from && previous.to === to ? previous : { from, to })
     // Release pages far from view to bound memory.
     for (const number of [...slots.current.keys()]) if (number < first - 2 || number > last + 2) release(number)
+    if (busy.current) { pendingPump.current = true; return }
+    pendingPump.current = false
     const order: number[] = []
     for (let n = first; n <= last; n++) order.push(n)
     order.sort((a, b) => Math.abs(a - center) - Math.abs(b - center))
@@ -524,21 +533,29 @@ export default function PdfPages({
       const sig = sigOf(number)
       if (slot && slot.sig !== sig) { release(number); slot = undefined }
       if (!slot) { slot = { resolution: 0, sig: '', source: listRef.current[number - 1]?.source ?? null }; slots.current.set(number, slot) }
+      if (slot.failed) continue
       const wanted = targetResolution(number) * layoutRef.current.pages[number - 1].width
       if (!slot.canvas || Math.abs(slot.resolution - wanted) > 1) {
         const token = {}
         busy.current = token
         let failed = false
-        try { await renderMain(number, slot) } catch { failed = true }
+        try { await renderMain(number, slot) } catch (error) {
+          // Cancellation during a gesture, resize or scroll is expected and must be retried.
+          failed = !(error instanceof Error && error.name === 'RenderingCancelledException')
+        }
         if (busy.current !== token) return
         busy.current = null
         // A failed page keeps its placeholder; continue with the others.
-        if (failed) { slot.resolution = wanted; slot.sig = sig; if (!slot.canvas) hosts.current.get(number)?.classList.add('pdf-failed') }
+        if (failed && slots.current.get(number) === slot) {
+          slot.failed = true
+          slot.sig = sig
+          if (!slot.canvas) hosts.current.get(number)?.classList.add('pdf-failed')
+        }
         pumpRef.current()
         return
       }
-      if (textLayer && !slot.text && number >= first && number <= last) void addTextLayer(number, slot)
-      if (links && !slot.links && number >= first && number <= last) void addLinks(number, slot)
+      if (textLayer && !slot.text && number >= first && number <= last) void addTextLayer(number, slot).catch(() => {})
+      if (links && !slot.links && number >= first && number <= last) void addLinks(number, slot).catch(() => {})
     }
     // Everything visible is drawn at the base resolution; add sharper tiles once scrolling settles.
     window.clearTimeout(settleTimer.current)
@@ -550,10 +567,13 @@ export default function PdfPages({
         const range = visibleRange()
         for (let n = range.first; n <= range.last && busy.current === token; n++) {
           const slot = slots.current.get(n)
-          if (slot) await renderDetail(n, slot)
+          if (slot && !slot.failed) await renderDetail(n, slot)
         }
       } catch { /* superseded */ }
-      if (busy.current === token) busy.current = null
+      if (busy.current === token) {
+        busy.current = null
+        if (pendingPump.current) pumpRef.current()
+      }
     }, 180)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [numPages, rotation, textLayer, links])
@@ -683,6 +703,13 @@ export default function PdfPages({
       window.clearTimeout(tapTimer)
       tapTimer = window.setTimeout(() => callbacks.current.onTap?.(), doubleTapZoom ? 330 : 0)
     }
+    const onTouchCancel = () => {
+      pinch = null
+      touchStart = null
+      lastTap = { time: 0, x: 0, y: 0 }
+      window.clearTimeout(tapTimer)
+      finish()
+    }
     const onWheel = (event: WheelEvent) => {
       if (!event.ctrlKey && !event.metaKey) return
       event.preventDefault()
@@ -698,7 +725,7 @@ export default function PdfPages({
     scroller.addEventListener('touchstart', onTouchStart, { passive: true })
     scroller.addEventListener('touchmove', onTouchMove, { passive: false })
     scroller.addEventListener('touchend', onTouchEnd, { passive: false })
-    scroller.addEventListener('touchcancel', onTouchEnd, { passive: false })
+    scroller.addEventListener('touchcancel', onTouchCancel, { passive: true })
     scroller.addEventListener('wheel', onWheel, { passive: false })
     return () => {
       cancelAnimationFrame(frame)
@@ -708,7 +735,7 @@ export default function PdfPages({
       scroller.removeEventListener('touchstart', onTouchStart)
       scroller.removeEventListener('touchmove', onTouchMove)
       scroller.removeEventListener('touchend', onTouchEnd)
-      scroller.removeEventListener('touchcancel', onTouchEnd)
+      scroller.removeEventListener('touchcancel', onTouchCancel)
       scroller.removeEventListener('wheel', onWheel)
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps

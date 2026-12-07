@@ -95,6 +95,72 @@ test('viewer renders at screen density, pinch and double-tap zoom, search, full 
   } finally { await browser.close() }
 })
 
+test('tool preview survives rapid page, zoom and viewport changes', async () => {
+  const { browser, page, errors } = await phone()
+  try {
+    await page.goto(base + '/rotate-pdf/')
+    await page.locator('input[type=file]').setInputFiles({ name: 'sections.pdf', mimeType: 'application/pdf', buffer: bytes })
+    await page.getByRole('button', { name: 'Preview first PDF' }).click()
+    await page.locator('.page-stage canvas').waitFor()
+    for (let n = 0; n < 3; n++) await page.getByRole('button', { name: 'Next page', exact: true }).evaluate(button => button.click())
+    for (let n = 0; n < 2; n++) await page.getByRole('button', { name: 'Zoom in', exact: true }).evaluate(button => button.click())
+    await page.setViewportSize({ width: 800, height: 360 })
+    await page.setViewportSize({ width: 360, height: 800 })
+    await page.getByRole('img', { name: 'Preview of page 4', exact: true }).locator('canvas').waitFor()
+    await page.waitForFunction(() => {
+      const canvas = document.querySelector('.page-stage canvas')
+      return canvas?.width > 0 && canvas.getBoundingClientRect().width > 350
+    })
+    assert.equal(await page.getByText('This page could not be rendered.').count(), 0)
+    assert.deepEqual(errors, [])
+  } finally { await browser.close() }
+})
+
+test('failed page renders stop retrying and leave navigation responsive', async () => {
+  const { browser, page, errors } = await phone()
+  try {
+    await page.addInitScript(() => {
+      const original = HTMLCanvasElement.prototype.getContext
+      window.failedDraws = 0
+      HTMLCanvasElement.prototype.getContext = function (...args) {
+        if (this.classList.contains('pdf-canvas')) {
+          window.failedDraws++
+          throw new Error('Simulated canvas allocation failure')
+        }
+        return original.apply(this, args)
+      }
+    })
+    await page.goto(base + '/viewer/')
+    await page.locator('input[type=file]').setInputFiles({ name: 'sections.pdf', mimeType: 'application/pdf', buffer: bytes })
+    await page.locator('.pdf-failed').first().waitFor()
+    await page.waitForTimeout(500)
+    const attempts = await page.evaluate(() => window.failedDraws)
+    assert.ok(attempts > 0 && attempts <= 4, `${attempts} failed draws`)
+    await page.waitForTimeout(500)
+    assert.equal(await page.evaluate(() => window.failedDraws), attempts)
+    await page.getByRole('button', { name: 'Close document' }).tap()
+    await page.getByRole('button', { name: /Choose files/ }).waitFor()
+    assert.deepEqual(errors, [])
+  } finally { await browser.close() }
+})
+
+test('cancelled touches do not toggle viewer controls or leave a pinch transform', async () => {
+  const { browser, page, errors, touch } = await phone()
+  try {
+    await open(page, '/viewer/')
+    await page.getByRole('button', { name: 'Full screen' }).tap()
+    await touch('touchStart', [[150, 400]])
+    await touch('touchCancel', [])
+    await page.waitForTimeout(400)
+    assert.ok(await page.getByRole('button', { name: 'Exit full screen' }).isVisible())
+    await touch('touchStart', [[150, 400], [240, 400]])
+    await touch('touchMove', [[120, 400], [270, 400]])
+    await touch('touchCancel', [])
+    await page.waitForFunction(() => document.querySelector('.pdf-inner').style.transform === '')
+    assert.deepEqual(errors, [])
+  } finally { await browser.close() }
+})
+
 test('editor draws with one finger, ignores two-finger gestures, edits text and saves a valid PDF', async () => {
   const { browser, page, errors, touch } = await phone()
   try {

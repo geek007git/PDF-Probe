@@ -9,16 +9,25 @@ import { pdfAssets } from '../../../packages/pdf-engine/assets'
 GlobalWorkerOptions.workerSrc = workerUrl
 
 function CanvasPage({ document, number, width }: { document: PDFDocumentProxy; number: number; width: number }) {
-  const ref = useRef<HTMLCanvasElement>(null)
+  const ref = useRef<HTMLDivElement>(null)
   const [error, setError] = useState('')
+  useEffect(() => {
+    const host = ref.current
+    return () => {
+      for (const canvas of host?.querySelectorAll('canvas') ?? []) { canvas.width = 0; canvas.height = 0 }
+    }
+  }, [])
   useEffect(() => {
     let ended = false
     let cancel: (() => void) | undefined
     setError('')
     async function draw() {
       const page = await document.getPage(number)
-      const canvas = ref.current
-      if (ended || !canvas) return
+      const host = ref.current
+      if (ended || !host) return
+      // Each render owns its canvas: a cancelled task may still be unwinding when
+      // a rapid page/zoom change starts the next draw.
+      const canvas = window.document.createElement('canvas')
       const base = page.getViewport({ scale: 1 })
       // Draw at the screen's pixel density so thumbnails stay sharp on high-density displays.
       const cssScale = width / base.width
@@ -29,12 +38,23 @@ function CanvasPage({ document, number, width }: { document: PDFDocumentProxy; n
       canvas.style.width = `${width}px`
       const task = page.render({ canvas, viewport, background: '#ffffff' })
       cancel = () => task.cancel()
-      await task.promise
+      try {
+        await task.promise
+        if (!ended) {
+          for (const previous of host.querySelectorAll('canvas')) { previous.width = 0; previous.height = 0 }
+          host.replaceChildren(canvas)
+        }
+      } finally {
+        if (ended) { canvas.width = 0; canvas.height = 0 }
+      }
     }
     void draw().catch(() => { if (!ended) setError('This page could not be rendered.') })
-    return () => { ended = true; cancel?.() }
+    return () => {
+      ended = true
+      cancel?.()
+    }
   }, [document, number, width])
-  return <>{error && <span role="status">{error}</span>}<canvas hidden={!!error} ref={ref} aria-label={`Preview of page ${number}`} /></>
+  return <>{error && <span role="status">{error}</span>}<div hidden={!!error} ref={ref} role="img" aria-label={`Preview of page ${number}`} /></>
 }
 
 export default function Preview({ file, organise = false, order, onOrder }: {
