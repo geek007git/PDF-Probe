@@ -6,6 +6,8 @@ The 0.2.0-rc.2 local production build and 26 unit tests passed. All 17 installed
 
 ## Preview browser qualification
 
+On 7 December 2026, [the Windows GitHub CI run for commit `02b8677`](https://github.com/geek007git/PDF-Probe/actions/runs/47747045752) passed dependency installation, the high-severity audit gate, type checking, all 34 unit tests, the production build and all 26 browser checks (zero failures, zero skips). The browser matrix includes Chromium 156, Firefox 157 and WebKit 27.2, with offline reload and conversion, Writer recovery, mobile layouts, OCR, viewer and editor coverage. The isolated local Firefox Writer check also passed with the pinned runner. These automated checks do not replace physical-phone or Safari testing.
+
 The rc.4 [CI run](https://github.com/geek007git/PDF-Probe/actions/runs/47628759007) passed 23 of 26 browser checks. Its remaining failures were Chromium's offline indicator, WebKit's offline Writer reload, and PDF image export on Windows WebKit.
 
 The test runner is now pinned to Playwright 1.64.1, avoiding the [Firefox role-selector crash introduced in 1.65](https://github.com/microsoft/playwright/issues/43967). It includes upstream fixes for [Chromium offline state after navigation](https://github.com/microsoft/playwright/pull/42925) and [WebKit service-worker navigation while offline](https://github.com/microsoft/playwright/pull/42894). Offline reload and conversion assertions remain enabled in all three engines. Image-export tests detect worker canvas support: supported engines must produce and validate the actual rendered image; engines without it must display the capability error and still pass PNG/JPEG-to-PDF conversion checks. Windows WebKit's worker-canvas limitation remains a product limitation, not successful image-export qualification.
@@ -24,7 +26,7 @@ The first GitHub CI run for the OCR/Android preview passed installation, the hig
 | WebKit catalogue/conversions | Failed during PDF-to-Word processing |
 | WebKit Writer | Failed on reload with a WebKit internal error |
 
-The local installed-Chrome run passed all six suites and the packaged Windows offline OCR check passed. These are separate environments and do not supersede the CI failures. Broader browser qualification remains open; no Safari or real Android compatibility claim follows from these results.
+The local installed-Chrome run passed all six suites and the packaged Windows offline OCR check passed. Those were separate environments and did not supersede the failures at that time. The automated failures are resolved by the current run above; Safari and physical Android qualification remain pending.
 
 Generate synthetic fixtures with unique page text, varying dimensions, rotations and media sizes. Assert page count, geometry, text and transformed order. Use independent rendering to test meaningful operation output. Extend the corpus with public-domain or explicitly licensed multilingual, scanned, archival, signed, encrypted, malformed and interactive files.
 

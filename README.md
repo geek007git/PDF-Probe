@@ -23,7 +23,7 @@ On Windows, download the installer, run it and open **PDF Probe**. Choose the po
 
 > The OCR edition is a **prerelease for testing**. The Android APK is debug-signed and has not yet been qualified on real phones. Permanent Android release signing and broader device testing remain pending. It is not a Play Store release.
 
-[CI status and checks](https://github.com/geek007git/PDF-Probe/actions/workflows/ci.yml): the first full browser run reports a Chromium offline-indicator timeout and WebKit conversion/reload failures. See the [qualification record](docs/QUALITY.md#preview-browser-qualification) before choosing the preview.
+[Verified CI run](https://github.com/geek007git/PDF-Probe/actions/runs/47747045752): all 34 unit tests and 26 browser checks passed, including Chromium, Firefox and WebKit offline reloads. Windows WebKit cannot export PDF page images without worker canvas support. See the [qualification record and device-testing limits](docs/QUALITY.md#preview-browser-qualification).
 
 ## Android APK
 
