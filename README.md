@@ -11,11 +11,12 @@ Free, open-source document tools that process your files on your device. The 0.2
 | Platform / channel | Download | Details |
 | --- | --- | --- |
 | Windows / stable 0.1.2 | [Installer EXE](https://github.com/geek007git/PDF-Probe/releases/download/v0.1.2/PDF-Probe-0.1.2-windows-x64-Setup.exe) / [Portable EXE](https://github.com/geek007git/PDF-Probe/releases/download/v0.1.2/PDF-Probe-0.1.2-windows-x64-Portable.exe) | Published stable version; does not include the new OCR edition |
-| Windows / preview 0.2.0-rc.4 | [Installer EXE](https://github.com/geek007git/PDF-Probe/releases/download/v0.2.0-rc.4/PDF-Probe-0.2.0-rc.4-windows-x64-Setup.exe) / [Portable EXE](https://github.com/geek007git/PDF-Probe/releases/download/v0.2.0-rc.4/PDF-Probe-0.2.0-rc.4-windows-x64-Portable.exe) | New editor, full-screen viewer, editable PDF to Word and in-app updates; unsigned |
-| Android / preview 0.2.0-rc.5 | [Download APK](https://github.com/geek007git/PDF-Probe/releases/download/v0.2.0-rc.5/PDF-Probe-0.2.0-rc.5-android-debug.apk) | Debug-signed test build with in-app updates; [installation steps below](#android-apk) |
-| macOS / Linux / preview 0.2.0-rc.4 | [Release page](https://github.com/geek007git/PDF-Probe/releases/tag/v0.2.0-rc.4) | DMG and AppImage are built and attached automatically a little after the release appears |
+| Windows / preview 0.2.0-rc.6 | [Installer EXE](https://github.com/geek007git/PDF-Probe/releases/download/v0.2.0-rc.6/PDF-Probe-0.2.0-rc.6-windows-x64-Setup.exe) / [Portable EXE](https://github.com/geek007git/PDF-Probe/releases/download/v0.2.0-rc.6/PDF-Probe-0.2.0-rc.6-windows-x64-Portable.exe) | Automatic font matching, 1,991 font families, full-screen viewer and offline OCR; unsigned |
+| Android / preview 0.2.0-rc.6 | [Download APK](https://github.com/geek007git/PDF-Probe/releases/download/v0.2.0-rc.6/PDF-Probe-0.2.0-rc.6-android-debug.apk) | Debug-signed test build with the new font library and in-app updates; [installation steps below](#android-apk) |
+| macOS / preview 0.2.0-rc.6 | [DMG](https://github.com/geek007git/PDF-Probe/releases/download/v0.2.0-rc.6/PDF-Probe-0.2.0-rc.6-mac-arm64.dmg) / [ZIP](https://github.com/geek007git/PDF-Probe/releases/download/v0.2.0-rc.6/PDF-Probe-0.2.0-rc.6-mac-arm64.zip) | Apple Silicon; unsigned |
+| Linux / preview 0.2.0-rc.6 | [AppImage](https://github.com/geek007git/PDF-Probe/releases/download/v0.2.0-rc.6/PDF-Probe-0.2.0-rc.6-linux-x86_64.AppImage) / [DEB](https://github.com/geek007git/PDF-Probe/releases/download/v0.2.0-rc.6/PDF-Probe-0.2.0-rc.6-linux-amd64.deb) | x64 |
 
-**[0.2.0-rc.4 release](https://github.com/geek007git/PDF-Probe/releases/tag/v0.2.0-rc.4)** / [Checksums](https://github.com/geek007git/PDF-Probe/releases/download/v0.2.0-rc.4/SHA256SUMS-0.2.0-rc.4.txt) / [All releases](https://github.com/geek007git/PDF-Probe/releases)
+**[0.2.0-rc.6 release](https://github.com/geek007git/PDF-Probe/releases/tag/v0.2.0-rc.6)** / [Checksums](https://github.com/geek007git/PDF-Probe/releases/download/v0.2.0-rc.6/SHA256SUMS-0.2.0-rc.6.txt) / [All releases](https://github.com/geek007git/PDF-Probe/releases)
 
 **Updates:** installed apps (Windows, macOS, Linux and Android) check GitHub for a newer release about twice a day and offer it. Open **Install & updates** to check now or turn automatic checks off. On Windows the update downloads, is checked against its published SHA-256 and the installer starts. On Android the APK opens in your browser to download and install. Only the public release list is requested; no documents or personal details are sent. The website version always runs the newest release.
 
@@ -23,25 +24,28 @@ On Windows, download the installer, run it and open **PDF Probe**. Choose the po
 
 > The OCR edition is a **prerelease for testing**. The Android APK is debug-signed and has not yet been qualified on real phones. Permanent Android release signing and broader device testing remain pending. It is not a Play Store release.
 
-[Verified CI run](https://github.com/geek007git/PDF-Probe/actions/runs/47747045752): all 34 unit tests and 26 browser checks passed, including Chromium, Firefox and WebKit offline reloads. Windows WebKit cannot export PDF page images without worker canvas support. See the [qualification record and device-testing limits](docs/QUALITY.md#preview-browser-qualification).
+[Verified CI run](https://github.com/geek007git/PDF-Probe/actions/runs/48232949972): 43 unit tests and the complete browser suite passed, including Chromium, Firefox and WebKit offline reloads. Windows WebKit cannot export PDF page images without worker canvas support. See the [qualification record and device-testing limits](docs/QUALITY.md#preview-browser-qualification).
 
 ## Android APK
 
-**[Phone layout and stability preview (0.2.0-rc.5)](https://github.com/geek007git/PDF-Probe/releases/tag/v0.2.0-rc.5)** / [Screenshots and device-testing scope](docs/MOBILE-UI.md)
+**[Font library and phone layout preview (0.2.0-rc.6)](https://github.com/geek007git/PDF-Probe/releases/tag/v0.2.0-rc.6)** / [Screenshots and device-testing scope](docs/MOBILE-UI.md)
+
+The editor now automatically matches font names and styles against 1,991 families / 8,088 faces, with searchable fonts, font import and cached downloads. 66 font files are bundled for offline use.
 
 Improved portrait/landscape layouts, narrow-screen PDF controls, 200% text support, bottom navigation, larger touch controls, a compact file workspace, touch-friendly OCR languages and Android safe-area support are included in this version. It targets Samsung, Motorola, Poco, Redmi and Vivo screen layouts; physical testing on those brands remains pending.
 
-1. [Download the test APK](https://github.com/geek007git/PDF-Probe/releases/download/v0.2.0-rc.5/PDF-Probe-0.2.0-rc.5-android-debug.apk) on your Android phone, or copy it from your computer.
+1. [Download the test APK](https://github.com/geek007git/PDF-Probe/releases/download/v0.2.0-rc.6/PDF-Probe-0.2.0-rc.6-android-debug.apk) on your Android phone, or copy it from your computer.
 2. Open the APK from Files or Downloads. If Android asks, allow installation from that browser or file manager, then tap **Install**.
 3. Open **PDF Probe**, select a document and choose a tool. The PDF/Word engines and all ten OCR language models are included. **Download** opens Android's save picker; **Share file** opens its share sheet.
 
-Keep Android System WebView current. Real-phone picker, offline OCR, printing and low-memory checks are still required. The rc.5 APK has a different debug signing key from published rc.4. Export drafts and other work before uninstalling an incompatible older test build; uninstalling removes its app data. [Build / signing instructions](docs/ANDROID.md) / [OCR limitations](docs/OCR-RELEASE.md)
+Keep Android System WebView current. Real-phone picker, offline OCR, printing and low-memory checks are still required. The rc.6 APK retains the rc.5 debug signing key; both differ from published rc.4. Export drafts and other work before uninstalling an incompatible older test build; uninstalling removes its app data. [Build / signing instructions](docs/ANDROID.md) / [OCR limitations](docs/OCR-RELEASE.md)
 
 ## Documentation
 
 | Task | Open |
 | --- | --- |
 | See all tools and supported formats | [Feature inventory](docs/FEATURE-INVENTORY.md) / [Capability matrix](docs/CAPABILITIES.md) |
+| Match PDF fonts, import fonts or prepare offline font packs | [Font library guide](docs/FONTS.md) |
 | Install or build a desktop app | [Desktop guide](docs/DESKTOP.md) |
 | Build, sign or test an Android APK | [Android guide](docs/ANDROID.md) |
 | Understand OCR behavior and limits | [OCR release notes](docs/OCR-RELEASE.md) |

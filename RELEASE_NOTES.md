@@ -1,15 +1,14 @@
-## Android phone layout preview 0.2.0-rc.5
+## Font library preview 0.2.0-rc.6
 
-- Fixed clipped viewer/editor controls on narrow screens and gave mobile PDF search a full-width input.
-- Improved portrait/landscape layouts, including wide phones, short windows, split-screen resizing and 200% text.
-- Fixed keyboard detection after rotation, bottom-action spacing, and signature-dialog spacing around display cutouts.
-- Kept editor tools named for accessibility when landscape hides their labels, and enlarged touch targets to at least 44 CSS pixels in the PDF controls.
-- Included the earlier PDF rendering, rapid preview changes and cancelled-touch fixes.
+- Automatically recognize PDF font names, weights and italic styles against 1,991 families and 8,088 real font faces.
+- Preserve embedded fonts when possible and load a full matching family when a subset lacks newly typed characters.
+- Search with **More fonts**, select actual styles, or import a licensed TTF/OTF file.
+- Bundle 66 full font files from 19 families, including Hindi, Tamil, Telugu, Bengali and Arabic coverage. Other fonts download when needed and stay cached. Document text is never sent to the font service.
+- Embed selected fonts into saved PDFs as selectable text while preserving fractional sizes and horizontal scaling. Proprietary substitutes are labelled.
+- Include the earlier phone layout, rendering, touch stability, document editing and offline OCR improvements.
 
-Download `PDF-Probe-0.2.0-rc.5-android-debug.apk` and its SHA-256 checksum from this release. This release supplies an Android test APK; desktop downloads remain on rc.4.
+Downloads include Windows x64 installer/portable EXEs, macOS Apple Silicon DMG/ZIP, Linux x64 AppImage/DEB, and an Android debug-signed test APK. SHA-256 checksums accompany the release. Desktop packages are unsigned; this is a prerelease for testing.
 
-**Installation compatibility:** this APK uses a local debug signing key that differs from the APK currently published on the rc.4 release. Android cannot install it over that differently signed build. Export any Writer drafts and other work before uninstalling an older build; uninstalling removes its app data. Future updates need the same signing key. Permanent release signing remains pending.
+Android versionCode is 6. The published APK uses the same local debug signing key as rc.5, allowing updates over that build. It differs from rc.4's key: export drafts and other work before uninstalling an incompatible build, since uninstalling removes app data. Permanent release signing and real-device qualification remain pending. This is not a Play Store release.
 
-Validation: production build, 34 unit tests and 41 installed-Chrome browser checks passed; a final targeted cutout-dialog check also passed. APK versionCode 5, v2 signature and all ten OCR model hashes verified.
-
-Automated qualification covers responsive browser layouts, rotation, large text, cutout simulation, document editing, save/share bridge simulations and offline processing. It does not establish compatibility with every phone or replace physical Android/WebView testing.
+Validation: the font changes passed the production build, 43 unit tests, 11 viewer/editor browser tests, the desktop offline processing/OCR check, and the complete GitHub CI browser suite. Packaging checks verify the APK's bundled OCR models and font files. Family-name matches do not guarantee the same historical font version; unavailable proprietary fonts require a licensed import. Complex shaping, mixed styles and arbitrary PDF text transforms are not exact-match guarantees.
