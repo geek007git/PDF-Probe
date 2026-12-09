@@ -30,6 +30,9 @@ export async function collectLicenses() {
       sections.push(`PDF.js ${folder}/${file}\n` + await readFile(directory + '/' + file, 'utf8'))
     }
   }
+  for (const file of await readdir('public/fonts/licenses')) {
+    sections.push(`Bundled font: ${file}\n` + await readFile('public/fonts/licenses/' + file, 'utf8'))
+  }
   await mkdir('.test-output', { recursive: true })
   await writeFile('.test-output/sbom.cdx.json', JSON.stringify({
     bomFormat: 'CycloneDX', specVersion: '1.6', version: 1,

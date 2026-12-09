@@ -8,10 +8,11 @@ GlobalWorkerOptions.workerSrc = workerUrl
 export type OpenedPdf = { document: PDFDocumentProxy; close: () => void }
 
 /** Opens a PDF for on-screen display. Call close() to release the worker-side document. */
-export async function openPdf(file: Blob, password?: string): Promise<OpenedPdf> {
+export async function openPdf(file: Blob, password?: string, editing = false): Promise<OpenedPdf> {
   const data = await file.arrayBuffer()
   const task = getDocument({
-    data, password, enableXfa: false, useWasm: false,
+    data, password, enableXfa: false, useWasm: false, fontExtraProperties: editing,
+    ...(editing ? { useSystemFonts: false } : {}),
     standardFontDataUrl: pdfAssets + 'standard_fonts/', cMapUrl: pdfAssets + 'cmaps/', cMapPacked: true,
     // Rendering limits are handled by the page engine; this only bounds image decoding.
     canvasMaxAreaInBytes: 128_000_000,

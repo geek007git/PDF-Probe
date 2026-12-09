@@ -1,9 +1,13 @@
 import type { PdfMark } from '../../../../packages/operation-registry/index'
+import { encodeSourceText } from '../../../../packages/pdf-engine/source-font'
+import type { SourceFont } from '../../../../packages/pdf-engine/source-font'
+import { loadedFont, supportsText } from './font-library'
+import type { LibraryFont } from './font-library'
 
 export type FontName = 'helvetica' | 'times' | 'courier'
 type Base = { id: string; page: number }
 /** All positions are fractions of the displayed page, from its top-left corner. Sizes are in PDF points. */
-export type TextObject = Base & { kind: 'text'; x: number; y: number; text: string; size: number; font: FontName; bold: boolean; italic: boolean; color: string }
+export type TextObject = Base & { kind: 'text'; x: number; y: number; text: string; size: number; font: FontName; bold: boolean; italic: boolean; color: string; sourceFont?: SourceFont; libraryFont?: LibraryFont; originalFontName?: string; horizontalScale?: number }
 export type BoxObject = Base & { kind: 'rect' | 'ellipse' | 'highlight' | 'whiteout'; x: number; y: number; w: number; h: number; stroke: string | null; fill: string | null; strokeWidth: number; opacity: number }
 export type LineObject = Base & { kind: 'line' | 'arrow'; x1: number; y1: number; x2: number; y2: number; color: string; strokeWidth: number; opacity: number }
 export type InkObject = Base & { kind: 'ink'; strokes: number[][]; color: string; strokeWidth: number; opacity: number; marker: boolean }
@@ -24,8 +28,34 @@ let counter = 0
 export const newId = () => `o${Date.now().toString(36)}${(counter++).toString(36)}`
 
 let measureContext: CanvasRenderingContext2D | null = null
-export function cssFont(object: Pick<TextObject, 'font' | 'bold' | 'italic'>, px: number) {
+export function matchingFont(object: TextObject) {
+  return object.sourceFont && object.text.split('\n').every(line => encodeSourceText(line, object.sourceFont!) !== undefined) ? object.sourceFont : undefined
+}
+export function matchingLibraryFont(object: TextObject) {
+  return !matchingFont(object) && supportsText(object.libraryFont, object.text) ? object.libraryFont : undefined
+}
+export function textFontFamily(object: TextObject) {
+  const face = matchingFont(object) ?? matchingLibraryFont(object)
+  return face ? `"${face.family}"` : fontStack[object.font]
+}
+export function cssFont(object: Pick<TextObject, 'font' | 'bold' | 'italic'> & Partial<TextObject>, px: number) {
+  const source = object.kind === 'text' ? matchingFont(object as TextObject) : undefined
+  const library = object.kind === 'text' ? matchingLibraryFont(object as TextObject) : undefined
+  if (source || library) return `400 ${px}px "${(source ?? library)!.family}"`
   return `${object.italic ? 'italic ' : ''}${object.bold ? '700 ' : '400 '}${px}px ${fontStack[object.font]}`
+}
+/** Browser line-box baseline, including the actual embedded font's ascent and descent. */
+export function fieldBaseline(object: TextObject) {
+  measureContext ??= document.createElement('canvas').getContext('2d')
+  if (!measureContext || !(matchingFont(object) || matchingLibraryFont(object))) return { helvetica: 0.9465, times: 0.9375, courier: 0.8665 }[object.font]
+  measureContext.font = cssFont(object, 100)
+  // Measuring "Mg" can invoke a system fallback when a subset only contains
+  // the selected line. Use a character actually present in the editing face.
+  const sample = object.text.replace(/[\r\n]/g, '') || matchingFont(object)?.glyphs[0]?.unicode
+    || String.fromCodePoint(loadedFont(object.libraryFont)?.characters.values().next().value ?? 32)
+  const metrics = measureContext.measureText(sample)
+  const ascent = metrics.fontBoundingBoxAscent, descent = metrics.fontBoundingBoxDescent
+  return Number.isFinite(ascent + descent) ? (ascent + (100 * LINE_HEIGHT - ascent - descent) / 2) / 100 : baseline[object.font]
 }
 /** Text box size in points, measured with the same fonts the preview uses. */
 export function textSize(object: TextObject) {
@@ -34,9 +64,10 @@ export function textSize(object: TextObject) {
   let width = 0
   if (measureContext) {
     measureContext.font = cssFont(object, 100)
+    measureContext.fontKerning = 'none'
     for (const line of lines) width = Math.max(width, measureContext.measureText(line).width / 100 * object.size)
   } else width = Math.max(...lines.map(line => line.length)) * object.size * 0.55
-  return { width: Math.max(width, object.size * 0.5), height: (lines.length - 1) * LINE_HEIGHT * object.size + object.size * 1.18 }
+  return { width: Math.max(width, object.size * 0.5) * (object.horizontalScale ?? 1), height: (lines.length - 1) * LINE_HEIGHT * object.size + object.size * 1.18 }
 }
 
 export function bounds(object: EditorObject, page: PageDims): Rect {
@@ -135,6 +166,7 @@ function rasterizeText(object: TextObject, page: PageDims): PdfMark {
   context.font = cssFont(object, object.size * k)
   context.fillStyle = object.color
   context.textBaseline = 'alphabetic'
+  context.scale(object.horizontalScale ?? 1, 1)
   object.text.split('\n').forEach((line, index) => {
     context.fillText(line, 0, (baseline[object.font] + index * LINE_HEIGHT) * object.size * k)
   })
@@ -156,8 +188,10 @@ export function toMarks(objects: EditorObject[], pages: Map<number, PageDims>): 
     switch (object.kind) {
       case 'text':
         if (!object.text.trim()) break
-        marks.push(winAnsi.test(object.text)
-          ? { kind: 'textbox', page: object.page, x: object.x, y: object.y, text: object.text, size: object.size, font: object.font, bold: object.bold, italic: object.italic, color: object.color, opacity: 1 }
+        marks.push(matchingFont(object) || matchingLibraryFont(object) || winAnsi.test(object.text)
+          ? { kind: 'textbox', page: object.page, x: object.x, y: object.y, text: object.text, size: object.size, font: object.font, bold: object.bold, italic: object.italic, color: object.color, opacity: 1, horizontalScale: object.horizontalScale ?? 1,
+            ...(matchingFont(object) ? { sourceFont: { name: object.sourceFont!.name, composite: object.sourceFont!.composite, lines: object.text.split('\n').map(line => encodeSourceText(line, object.sourceFont!)!) } } : {}),
+            ...(matchingLibraryFont(object) ? { fontData: loadedFont(object.libraryFont)!.bytes } : {}) }
           : rasterizeText(object, page))
         break
       case 'rect': case 'ellipse': case 'highlight': case 'whiteout':

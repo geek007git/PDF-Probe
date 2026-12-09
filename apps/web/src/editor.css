@@ -96,7 +96,8 @@
 .ed-handle-w, .ed-handle-e { cursor: ew-resize; }
 .ed-point { border-radius: 50%; cursor: grab; }
 .ed-text-field {
-  position: absolute; z-index: 6; margin: 0; padding: 0 2px; border: 0; outline: 1.5px dashed var(--accent); outline-offset: 2px; border-radius: 2px;
+  position: absolute; z-index: 6; margin: 0; padding: 0; border: 0; outline: 1.5px dashed var(--accent); outline-offset: 2px; border-radius: 2px;
+  font-kerning: none; font-variant-ligatures: none;
   background: #ffffffd9; resize: none; overflow: hidden; white-space: pre; overflow-wrap: normal; box-sizing: content-box; min-width: 20px;
   user-select: text; -webkit-user-select: text; touch-action: manipulation; caret-color: var(--accent);
 }
@@ -109,6 +110,12 @@
 }
 .ed-modal h2 { font-size: 1.3rem; letter-spacing: -.02em; }
 .ed-modal p { color: var(--muted); line-height: 1.5; overflow-wrap: anywhere; }
+.ed-font-picker { width: min(600px, 100%); }
+.ed-font-picker > input, .ed-font-picker select { width: 100%; min-height: 42px; padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--paper); color: var(--ink); }
+.ed-font-list { display: grid; max-height: 38dvh; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; }
+.ed-font-list button { display: grid; gap: 4px; min-height: 54px; text-align: left; padding: 10px 12px; background: var(--paper); color: var(--ink); border: 0; border-bottom: 1px solid var(--border); }
+.ed-font-list button[aria-selected="true"] { background: var(--surface); outline: 2px solid var(--accent); outline-offset: -2px; }
+.ed-font-list button span { font-size: .8rem; color: var(--muted); }
 .ed-modal-head { display: flex; align-items: center; justify-content: space-between; }
 .ed-modal-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 .ed-save-actions { justify-content: stretch; }

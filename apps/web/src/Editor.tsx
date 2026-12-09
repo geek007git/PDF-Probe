@@ -17,7 +17,12 @@ import Overlay from './editor/Overlay'
 import type { Style, Tool } from './editor/Overlay'
 import { FormLayer, readWidgets } from './editor/FormFields'
 import type { FieldValue, Widget } from './editor/FormFields'
-import { loadImage, newId, sampleColors, toMarks, translate, turnImage, turnObject } from './editor/model'
+import { baseline, loadImage, matchingFont, matchingLibraryFont, newId, sampleColors, toMarks, translate, turnImage, turnObject } from './editor/model'
+import { sourceText } from './editor/source-text'
+import { resolveFont } from './editor/font-library'
+import type { LibraryFont } from './editor/font-library'
+import { fontWeight } from '../../../packages/pdf-engine/font-catalog'
+import type { SourceFont } from '../../../packages/pdf-engine/source-font'
 import type { EditorObject, FontName, PageDims, TextObject } from './editor/model'
 import type { Signature } from './editor/SignaturePad'
 import { isAndroid, setImmersive } from './native'
@@ -26,6 +31,7 @@ import './editor.css'
 
 const PagePanel = lazy(() => import('./editor/PagePanel'))
 const SignaturePad = lazy(() => import('./editor/SignaturePad'))
+const FontPicker = lazy(() => import('./editor/FontPicker'))
 
 const tools: Array<{ id: Tool; label: string; icon: ReactNode; hint: string }> = [
   { id: 'select', label: 'Select', icon: <MousePointer2 size={20} />, hint: 'Tap an item to select it, then drag to move or use the handles to resize.' },
@@ -51,7 +57,7 @@ const fonts: Array<{ id: FontName; label: string }> = [{ id: 'helvetica', label:
 type Doc = { objects: EditorObject[]; sheets: Sheet[]; fields: Record<string, FieldValue> }
 type History = { past: Doc[]; present: Doc; future: Doc[] }
 const emptyDoc: Doc = { objects: [], sheets: [], fields: {} }
-type TextItem = { str: string; x: number; y: number; w: number; h: number; size: number; font: FontName; bold: boolean; italic: boolean }
+type TextItem = { str: string; x: number; y: number; w: number; h: number; size: number; horizontalScale: number; baselineY: number; color?: string; sourceFont?: SourceFont; originalFontName?: string; font: FontName; bold: boolean; italic: boolean }
 
 function Swatches({ value, options, label, onPick, custom = true }: { value: string | null; options: string[]; label: string; onPick: (color: string) => void; custom?: boolean }) {
   return <div className="ed-swatches" role="radiogroup" aria-label={label}>
@@ -77,6 +83,15 @@ function Dialog({ title, children, onClose }: { title: string; children: ReactNo
 export default function Editor({ initialFile, onSuccess }: { initialFile?: File; onSuccess: () => void }) {
   const [file, setFile] = useState(initialFile)
   const [pdf, setPdf] = useState<PDFDocumentProxy>()
+  const editingFaces = useRef(new Set<FontFace>())
+  const editRequest = useRef(0)
+  const styleRequest = useRef(0)
+  useEffect(() => {
+    ++editRequest.current
+    ++styleRequest.current
+    const faces = editingFaces.current = new Set<FontFace>()
+    return () => { faces.forEach(face => document.fonts.delete(face)); faces.clear(); if (editingFaces.current === faces) editingFaces.current = new Set() }
+  }, [pdf])
   const [openError, setOpenError] = useState('')
   const [history, setHistory] = useState<History>({ past: [], present: emptyDoc, future: [] })
   const [live, setLive] = useState<EditorObject[] | null>(null)
@@ -94,7 +109,7 @@ export default function Editor({ initialFile, onSuccess }: { initialFile?: File;
   const [toast, setToast] = useState('')
   const [output, setOutput] = useState<File>()
   const [url, setUrl] = useState('')
-  const [dialog, setDialog] = useState<'save' | 'discard' | 'signature' | null>(null)
+  const [dialog, setDialog] = useState<'save' | 'discard' | 'signature' | 'fonts' | null>(null)
   const [signature, setSignature] = useState<Signature>()
   const pages = useRef<PdfPagesHandle>(null)
   const dims = useRef(new Map<number, PageDims>())
@@ -125,12 +140,13 @@ export default function Editor({ initialFile, onSuccess }: { initialFile?: File;
     setEditingId(null)
     setDirty(false)
     setOutput(undefined)
+    editRequest.current++
     dims.current.clear()
     textCache.current.clear()
     if (!file) return
     let ended = false
     let close: (() => void) | undefined
-    void openPdf(file).then(opened => {
+    void openPdf(file, undefined, true).then(opened => {
       if (ended) { opened.close(); return }
       close = opened.close
       const count = opened.document.numPages
@@ -290,24 +306,43 @@ export default function Editor({ initialFile, onSuccess }: { initialFile?: File;
     commit([...objects, copy])
     setSelectedId(copy.id)
   }
-  function restyle(patch: Partial<Style>) {
-    const next = { ...style, ...patch }
+  async function restyle(patch: Partial<Style>) {
+    const request = ++styleRequest.current
+    const next = { ...style, ...patch, ...('font' in patch ? { libraryFont: undefined } : {}) }
+    if (next.libraryFont && ('bold' in patch || 'italic' in patch)) {
+      try {
+        const font = await resolveFont(next.libraryFont.name, 'bold' in patch ? next.bold ? 700 : 400 : next.libraryFont.weight, next.italic)
+        if (request !== styleRequest.current) return
+        if (!font) { setToast('Choose the required font style from More fonts or import its font file.'); return }
+        next.libraryFont = font; next.bold = font.weight >= 600; next.italic = font.italic
+      } catch { setToast('That font style could not be loaded. Try More fonts.'); return }
+    }
     setStyle(next)
     if (!selected) return
     let changed: EditorObject = selected
-    if (selected.kind === 'text') changed = { ...selected, color: next.color, font: next.font, size: next.size, bold: next.bold, italic: next.italic }
+    if (selected.kind === 'text') changed = { ...selected, color: next.color, font: next.font, size: next.size, bold: next.bold, italic: next.italic, libraryFont: next.libraryFont,
+      ...('font' in patch || 'bold' in patch || 'italic' in patch ? { sourceFont: undefined, originalFontName: undefined } : {}) }
     else if (selected.kind === 'highlight') changed = { ...selected, fill: next.highlight }
     else if (selected.kind === 'rect' || selected.kind === 'ellipse') changed = { ...selected, stroke: next.color, fill: next.fill, strokeWidth: next.strokeWidth }
     else if (selected.kind === 'line' || selected.kind === 'arrow') changed = { ...selected, color: next.color, strokeWidth: next.strokeWidth }
     else if (selected.kind === 'ink') changed = selected.marker ? { ...selected, color: next.highlight } : { ...selected, color: next.color, strokeWidth: next.strokeWidth }
     if (changed !== selected) update(changed, true)
   }
+  function chooseLibraryFont(font: LibraryFont) {
+    ++editRequest.current
+    ++styleRequest.current
+    setStyle(current => ({ ...current, libraryFont: font, bold: font.weight >= 600, italic: font.italic }))
+    if (selected?.kind === 'text') update({ ...selected, libraryFont: font, sourceFont: undefined, bold: font.weight >= 600, italic: font.italic }, true)
+    setDialog(null)
+  }
   function select(id: string | null) {
+    ++styleRequest.current
+    ++editRequest.current
     setSelectedId(id)
     const object = objects.find(item => item.id === id)
     if (!object) return
     // Show the selected item's own settings in the toolbar.
-    if (object.kind === 'text') setStyle(current => ({ ...current, color: object.color, font: object.font, size: Math.round(object.size), bold: object.bold, italic: object.italic }))
+    if (object.kind === 'text') setStyle(current => ({ ...current, color: object.color, font: object.font, size: object.size, bold: object.bold, italic: object.italic, libraryFont: object.libraryFont }))
     else if (object.kind === 'rect' || object.kind === 'ellipse') setStyle(current => ({ ...current, color: object.stroke ?? current.color, fill: object.fill, strokeWidth: object.strokeWidth }))
     else if (object.kind === 'line' || object.kind === 'arrow' || (object.kind === 'ink' && !object.marker)) setStyle(current => ({ ...current, color: object.color, strokeWidth: object.strokeWidth }))
   }
@@ -442,6 +477,10 @@ export default function Editor({ initialFile, onSuccess }: { initialFile?: File;
         const proxy = await pdf.getPage(source)
         const viewport = proxy.getViewport({ scale: 1, rotation: (proxy.rotate + turn) % 360 })
         const content = await proxy.getTextContent()
+        const faces = editingFaces.current
+        const appearance = await sourceText(proxy, face => { if (editingFaces.current === faces) { document.fonts.add(face); faces.add(face) } })
+          .catch(() => ({ fonts: new Map<string, SourceFont>(), paints: [] as Array<{ text: string; font: string; color?: string }> }))
+        let paintIndex = 0
         const items: TextItem[] = []
         for (const item of content.items) {
           if (!('str' in item) || !item.str.trim()) continue
@@ -461,10 +500,14 @@ export default function Editor({ initialFile, onSuccess }: { initialFile?: File;
           const family = content.styles[item.fontName]?.fontFamily ?? ''
           let name = ''
           try { name = String((proxy.commonObjs.get(item.fontName) as { name?: string } | undefined)?.name ?? '') } catch { /* font not loaded */ }
+          const paintAt = appearance.paints.findIndex((paint, index) => index >= paintIndex && paint.font === item.fontName && paint.text === item.str)
+          const paint = paintAt >= 0 ? appearance.paints[paintAt] : undefined
+          if (paintAt >= 0) paintIndex = paintAt + 1
           items.push({
             str: item.str, x: Math.min(...xs) / viewport.width, y: Math.min(...ys) / viewport.height,
             w: (Math.max(...xs) - Math.min(...xs)) / viewport.width, h: (Math.max(...ys) - Math.min(...ys)) / viewport.height,
-            size, font: /mono|courier/i.test(family + name) ? 'courier' : /serif/i.test(family) && !/sans/i.test(family) || /times|roman|georgia|garamond/i.test(name) ? 'times' : 'helvetica',
+            size, horizontalScale: along / size, baselineY: sy / viewport.height, color: paint?.color, sourceFont: appearance.fonts.get(item.fontName), originalFontName: name || 'Unknown font',
+            font: /mono|courier/i.test(family + name) ? 'courier' : /serif/i.test(family) && !/sans/i.test(family) || /times|roman|georgia|garamond/i.test(name) ? 'times' : 'helvetica',
             bold: /bold|black|heavy|semibold/i.test(name), italic: /italic|oblique/i.test(name),
           })
         }
@@ -475,18 +518,28 @@ export default function Editor({ initialFile, onSuccess }: { initialFile?: File;
     return entry ?? Promise.resolve([])
   }
   async function editTextAt(page: number, x: number, y: number) {
+    const request = ++editRequest.current
     const size = dims.current.get(page)
     if (!size) return
-    const items = await textItems(page)
+    const items = await textItems(page).catch(() => [])
+    if (request !== editRequest.current) return
     const slack = 4 / size.width
     const item = items.find(entry => x >= entry.x - slack && x <= entry.x + entry.w + slack && y >= entry.y - slack && y <= entry.y + entry.h + slack)
     if (!item) { setToast('No editable text found there. Tap directly on a line of text.'); return }
+    let libraryFont: LibraryFont | undefined
+    try {
+      setToast(`Finding ${item.originalFontName?.replace(/^[A-Z]{6}\+/, '') || 'matching font'}…`)
+      libraryFont = await resolveFont(item.originalFontName ?? '', fontWeight(item.originalFontName ?? '', item.bold), item.italic)
+    } catch { /* Embedded fonts remain usable when downloads are unavailable. */ }
+    if (request !== editRequest.current) return
+    setToast('')
     const pad = 1 / size.width
     const cover = { x: item.x - pad, y: item.y - pad, w: item.w + pad * 2, h: item.h + pad * 2 }
     const { background, ink } = sampleColors(pages.current?.pageCanvas(page), cover)
     const coverObject: EditorObject = { id: newId(), kind: 'whiteout', page, ...cover, fill: background, stroke: null, strokeWidth: 0, opacity: 1 }
-    const fontSize = Math.round(item.h * size.height / 1.19 * 10) / 10
-    const text: TextObject = { id: newId(), kind: 'text', page, x: item.x, y: item.y + (item.h * size.height - fontSize * 1.18) / size.height / 2, text: item.str, size: fontSize, font: item.font, bold: item.bold, italic: item.italic, color: ink }
+    const fontSize = item.size
+    const text: TextObject = { id: newId(), kind: 'text', page, x: item.x, y: item.baselineY - baseline[item.font] * fontSize / size.height, text: item.str, size: fontSize, font: item.font, bold: item.bold, italic: item.italic, color: item.color ?? ink, sourceFont: item.sourceFont, libraryFont, originalFontName: item.originalFontName, horizontalScale: item.horizontalScale }
+    setStyle(current => ({ ...current, font: text.font, size: text.size, color: text.color, bold: text.bold, italic: text.italic, libraryFont }))
     pending.current = { textId: text.id, coverId: coverObject.id, original: item.str }
     setLive([...present, coverObject, text])
     setSelectedId(text.id)
@@ -603,15 +656,21 @@ export default function Editor({ initialFile, onSuccess }: { initialFile?: File;
     if (kind === 'text') return <>
       <Swatches value={style.color} options={colors.slice(0, 8)} label="Text colour" onPick={color => restyle({ color })} />
       <div className="ed-group" role="group" aria-label="Font">
-        <select aria-label="Font" value={style.font} onChange={event => restyle({ font: event.target.value as FontName })}>
+        <select aria-label="Font" value={selected?.kind === 'text' && matchingFont(selected) ? 'original' : style.libraryFont ? 'library' : style.font} onChange={event => { if (!['original', 'library'].includes(event.target.value)) restyle({ font: event.target.value as FontName }) }}>
+          {selected?.kind === 'text' && matchingFont(selected) && <option value="original">{selected.sourceFont!.name.replace(/^[A-Z]{6}\+/, '')}</option>}
+          {style.libraryFont && <option value="library">{style.libraryFont.name} {style.libraryFont.weight}{style.libraryFont.italic ? ' Italic' : ''}</option>}
           {fonts.map(font => <option key={font.id} value={font.id}>{font.label}</option>)}
         </select>
+        <button type="button" className="ed-mini" onClick={() => setDialog('fonts')}>More fonts</button>
         <button type="button" className="ed-mini" aria-label="Smaller text" onClick={() => restyle({ size: Math.max(4, style.size - (style.size > 24 ? 4 : 1)) })}>A−</button>
         <input className="ed-size" aria-label="Font size" inputMode="decimal" value={style.size} onChange={event => { const size = Number(event.target.value); if (size >= 4 && size <= 200) restyle({ size }) }} />
         <button type="button" className="ed-mini" aria-label="Larger text" onClick={() => restyle({ size: Math.min(200, style.size + (style.size >= 24 ? 4 : 1)) })}>A+</button>
         <button type="button" className="ed-mini" aria-label="Bold" aria-pressed={style.bold} onClick={() => restyle({ bold: !style.bold })}><Bold size={17} /></button>
         <button type="button" className="ed-mini" aria-label="Italic" aria-pressed={style.italic} onClick={() => restyle({ italic: !style.italic })}><Italic size={17} /></button>
       </div>
+      {selected?.kind === 'text' && (selected.originalFontName || selected.libraryFont) && <span className="hint" role="status">{matchingFont(selected) ? `Original font: ${selected.originalFontName!.replace(/^[A-Z]{6}\+/, '')}`
+        : matchingLibraryFont(selected) ? `${selected.libraryFont!.kind === 'substitute' ? 'Substitute font' : 'Matched font'}: ${selected.libraryFont!.name}`
+        : 'The original font or some characters are unavailable. A substitute font is shown and will be saved.'}</span>}
     </>
     if (kind === 'highlight' || kind === 'marker') return <Swatches value={style.highlight} options={highlights} label="Highlight colour" custom={false} onPick={highlight => restyle({ highlight })} />
     if (kind === 'pen' || kind === 'line' || kind === 'rect' || kind === 'stamp') return <>
@@ -708,6 +767,7 @@ export default function Editor({ initialFile, onSuccess }: { initialFile?: File;
     </div>
 
     {toast && <div className="ed-toast" role="status">{toast}</div>}
+    {dialog === 'fonts' && <Suspense fallback={null}><FontPicker onClose={() => setDialog(null)} onChoose={chooseLibraryFont} /></Suspense>}
     {dialog === 'signature' && <Suspense fallback={null}><SignaturePad onCancel={() => setDialog(null)} onDone={result => {
       setDialog(null)
       setSignature(result)

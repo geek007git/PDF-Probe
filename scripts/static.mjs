@@ -42,20 +42,20 @@ await writeFile(prefix + '/licenses.txt', notices)
 await writeFile(prefix + '/sbom.cdx.json', (await readFile('.test-output/sbom.cdx.json', 'utf8')))
 const assetFiles = await readdir(prefix + '/assets')
 const core = assetFiles.filter(name => /^index-/.test(name)).map(name => '/assets/' + name)
-const version = createHash('sha256').update(source + assetFiles.sort().join(',') + origin).digest('hex').slice(0, 16)
-const shell = ['/', ...routes.map(([path]) => path + '/'), '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png', ...core]
+const version = createHash('sha256').update(source + assetFiles.sort().join(',') + origin + await readFile('public/fonts/catalog.json', 'utf8')).digest('hex').slice(0, 16)
+const shell = ['/', ...routes.map(([path]) => path + '/'), '/fonts/catalog.json', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png', ...core]
 await writeFile(prefix + '/sw.js', `const cacheName = 'pdf-probe-${version}'
 const shell = ${JSON.stringify(shell)}
 self.addEventListener('install', event => event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(shell))))
 self.addEventListener('activate', event => event.waitUntil((async () => {
-  for (const key of await caches.keys()) if (key.startsWith('pdf-probe-') && key !== cacheName) await caches.delete(key)
+  for (const key of await caches.keys()) if (key.startsWith('pdf-probe-') && key !== cacheName && key !== 'pdf-probe-fonts-v1') await caches.delete(key)
   await self.clients.claim()
 })()))
 self.addEventListener('fetch', event => {
   const url = new URL(event.request.url)
   if (event.request.method !== 'GET' || url.origin !== self.location.origin) return
   const navigation = event.request.mode === 'navigate'
-  if (!navigation && !/^\\/(assets|pdf-assets|ocr-assets)\\//.test(url.pathname)) return
+  if (!navigation && !/^\\/(assets|pdf-assets|ocr-assets|fonts)\\//.test(url.pathname)) return
   event.respondWith((async () => {
     const cache = await caches.open(cacheName)
     if (navigation) {

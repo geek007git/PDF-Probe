@@ -99,14 +99,14 @@ This is a release candidate. See [OCR release notes and checks](docs/OCR-RELEASE
 
 Open Editor and choose a PDF. The editor opens full screen with the pages at screen sharpness. Pick a tool and work directly on the page:
 
-- **Edit text**: tap a line of existing text to retype it. The old text is covered with a matching background, and the new text uses the nearest standard font, size and colour.
+- **Edit text**: tap existing text to retype it. The editor preserves its fractional size, baseline, horizontal scale and solid ink colour. Embedded fonts are reused when possible; the editor automatically looks up the full family and style in a library of **1,991 families / 8,088 faces** when a subset cannot supply new characters. **More fonts** searches the library and imports `.ttf`/`.otf` files. Common fonts are bundled; others download from Google Fonts and stay cached. Selected fonts embed into the saved PDF as selectable text. Substitutes are labelled. See [font coverage and offline setup](docs/FONTS.md). The old text is covered with a matching background and remains underneath.
 - **Add text**, **Sign** (draw, type or upload a signature), **Draw**, **Marker**, **Highlight**, **Whiteout**, **Box**, **Ellipse**, **Line**, **Arrow**, **Tick**, **Cross** and **Image**.
 - With **Select**, move items, resize them with the handles, duplicate them or delete them. Ctrl+C, Ctrl+X and Ctrl+V copy, cut and paste an item, including onto another page. Colour, size, font, bold, italic and opacity are in the bar under the tools.
 - **Fill forms**: if the PDF has form fields, type into text fields, tick boxes and choose options directly on the page with **Select**. Filled values are saved into the PDF's own fields. Digitally signed and XFA-only forms cannot be changed.
 - **Pages**: open the page panel to rotate, duplicate, insert a blank page after, move up or down, drag to reorder, or delete the current page. Items you added turn and move with their page. Deleted pages are removed from the saved file, not just hidden.
 - Pinch, Ctrl+scroll or Ctrl+plus/minus to zoom the pages; Ctrl+0 fits the width. The interface itself never scales. The full-screen button hides the browser or system bars. Undo and redo cover every change, including page and form changes. **Save** downloads or shares the edited copy.
 
-Text in scripts the standard PDF fonts cannot encode, such as Hindi, is placed as an image. The original page contents stay in the file under the edits, so whiteout hides text visually but does not remove it: do not use it to hide sensitive information. Signatures are visible marks and carry no digital certificate.
+With a matching library font, scripts such as Hindi can be saved as embedded, selectable text. Text unsupported by the chosen font falls back to a substitute or image. The original page contents stay in the file under the edits, so whiteout hides text visually but does not remove it: do not use it to hide sensitive information. Signatures are visible marks and carry no digital certificate.
 
 ## Use Writer
 

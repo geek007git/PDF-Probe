@@ -1,6 +1,7 @@
 import {
   PDFDocument, PDFName, PDFNumber, PDFArray, PDFDict, PDFRef, PDFStream, PDFBool, PDFTextField, PDFCheckBox, PDFRadioGroup, PDFDropdown, PDFOptionList,
-  StandardFonts, degrees, rgb, BlendMode, LineCapStyle, LineJoinStyle, setLineJoin,
+  StandardFonts, degrees, rgb, BlendMode, LineCapStyle, LineJoinStyle, setLineJoin, PDFHexString, drawLinesOfText,
+  pushGraphicsState, popGraphicsState, setCharacterSpacing, setWordSpacing, setCharacterSqueeze, setTextRise, setTextRenderingMode, TextRenderingMode,
 } from '@cantoo/pdf-lib'
 import type { PDFFont, PDFImage, PDFObject, PDFPage } from '@cantoo/pdf-lib'
 import { JobError, isJobError, pageIndices } from './input.ts'
@@ -309,6 +310,7 @@ export async function mutate(id: OperationId, files: readonly Blob[], options: R
       if (values?.length) { progress('Filling form'); await fillForm(pdf, values) }
       if (plan) { progress('Arranging pages'); await applyPagePlan(pdf, plan); count = pdf.getPageCount() }
       const fonts = new Map<string, PDFFont>()
+      const customFonts = new Map<Uint8Array, PDFFont>()
       // Repeated pictures arrive as the same array; embed each once.
       const images = new Map<Uint8Array, PDFImage>()
       const font = async (name: StandardFonts) => {
@@ -366,6 +368,80 @@ export async function mutate(id: OperationId, files: readonly Blob[], options: R
             ...(mark.kind === 'highlight' ? { color, opacity: 0.28 } : { borderColor: color, borderWidth: 1.5 }),
           })
         } else if (mark.kind === 'textbox') {
+          const cleanText = () => [setCharacterSpacing(0), setWordSpacing(0), setCharacterSqueeze(100), setTextRise(0), setTextRenderingMode(TextRenderingMode.Fill)]
+          const textMatrix = (x: number, y: number): [number, number, number, number, number, number] | undefined => {
+            if (mark.horizontalScale === 1) return undefined
+            const c = Math.cos(angle * Math.PI / 180), s = Math.sin(angle * Math.PI / 180), scale = mark.horizontalScale
+            const a = scale * c * c + s * s, b = (scale - 1) * c * s, d = scale * s * s + c * c
+            return [a, b, b, d, x - a * x - b * y, y - b * x - d * y]
+          }
+          if (mark.sourceFont) {
+            const source = mark.sourceFont
+            let candidates = pdf.context.enumerateIndirectObjects().filter(([, object]) => {
+              if (!(object instanceof PDFDict) || object.lookupMaybe(PDFName.of('Type'), PDFName)?.decodeText() !== 'Font') return false
+              const subtype = object.lookupMaybe(PDFName.of('Subtype'), PDFName)?.decodeText()
+              if (source.composite ? subtype !== 'Type0' : !['Type1', 'TrueType', 'MMType1'].includes(subtype ?? '')) return false
+              const descendant = object.lookupMaybe(PDFName.of('DescendantFonts'), PDFArray)?.lookup(0, PDFDict)
+              const descriptor = (descendant ?? object).lookupMaybe(PDFName.of('FontDescriptor'), PDFDict)
+              const normalize = (name: string | undefined) => name?.replace(/[,_]/g, '-').replace(/\s/g, '')
+              return normalize(object.lookupMaybe(PDFName.of('BaseFont'), PDFName)?.decodeText()) === normalize(source.name)
+                || normalize(descriptor?.lookupMaybe(PDFName.of('FontName'), PDFName)?.decodeText()) === normalize(source.name)
+            })
+            // A name can occur in several independent subsets. Prefer the fonts
+            // reachable from this page (including nested Form XObjects).
+            const reachable = new Set<string>(), seen = new Set<PDFDict>()
+            const visit = (resources: PDFDict | undefined) => {
+              if (!resources || seen.has(resources)) return
+              seen.add(resources)
+              const fonts = resources.lookupMaybe(PDFName.of('Font'), PDFDict)
+              fonts?.entries().forEach(([, value]) => { if (value instanceof PDFRef) reachable.add(value.toString()) })
+              const objects = resources.lookupMaybe(PDFName.of('XObject'), PDFDict)
+              objects?.entries().forEach(([, value]) => {
+                const object = pdf.context.lookup(value)
+                if (object instanceof PDFStream) visit(object.dict.lookupMaybe(PDFName.of('Resources'), PDFDict))
+              })
+            }
+            visit(page.node.Resources())
+            const local = candidates.filter(([ref]) => reachable.has(ref.toString()))
+            if (local.length) candidates = local
+            if (candidates.length !== 1) throw new JobError('unsupported', 'The original font could not be identified uniquely. Choose a substitute font in the editor.')
+            const [ref, dictionary] = candidates[0] as [PDFRef, PDFDict]
+            const composite = dictionary.lookupMaybe(PDFName.of('Subtype'), PDFName)?.decodeText() === 'Type0'
+            const encoding = dictionary.get(PDFName.of('Encoding'))
+            if (composite !== source.composite || composite && (!(encoding instanceof PDFName) || encoding.decodeText() !== 'Identity-H')) {
+              throw new JobError('unsupported', 'This original font uses an unsupported character encoding. Choose a substitute font in the editor.')
+            }
+            if (source.lines.length !== mark.text.split('\n').length || source.lines.some(line => line.length % (composite ? 4 : 2))) {
+              throw new JobError('input', 'The original font text is invalid.')
+            }
+            const { x, y } = map(mark.x * width, mark.y * height + mark.size * baseline[mark.font])
+            page.pushOperators(pushGraphicsState(), ...cleanText(), ...drawLinesOfText(source.lines.map(line => PDFHexString.of(line)), {
+              font: page.node.newFontDictionary('OriginalFont', ref), size: mark.size, color: colorOf(mark.color),
+              x, y, rotate: degrees(angle), xSkew: degrees(0), ySkew: degrees(0), lineHeight: mark.size * LINE_HEIGHT, matrix: textMatrix(x, y),
+            }), popGraphicsState())
+            continue
+          }
+          if (mark.fontData) {
+            let face = customFonts.get(mark.fontData)
+            if (!face) {
+              const { default: fontkit } = await import('@cantoo/fontkit')
+              pdf.registerFontkit(fontkit)
+              face = await pdf.embedFont(mark.fontData, { subset: true, features: { kern: false, liga: false } })
+              customFonts.set(mark.fontData, face)
+            }
+            const supported = new Set(face.getCharacterSet())
+            if ([...mark.text].some(char => char !== '\n' && char !== '\r' && !supported.has(char.codePointAt(0)!))) {
+              throw new JobError('unsupported', 'The selected font does not contain every character in this text.')
+            }
+            for (const [line, text] of mark.text.replace(/\r\n?/g, '\n').split('\n').entries()) {
+              if (!text) continue
+              const { x, y } = map(mark.x * width, mark.y * height + mark.size * baseline[mark.font] + line * mark.size * LINE_HEIGHT)
+              page.pushOperators(pushGraphicsState(), ...cleanText())
+              page.drawText(text, { x, y, rotate: degrees(angle), size: mark.size, font: face, color: colorOf(mark.color), opacity: mark.opacity, matrix: textMatrix(x, y) })
+              page.pushOperators(popGraphicsState())
+            }
+            continue
+          }
           const name = {
             helvetica: [StandardFonts.Helvetica, StandardFonts.HelveticaBold, StandardFonts.HelveticaOblique, StandardFonts.HelveticaBoldOblique],
             times: [StandardFonts.TimesRoman, StandardFonts.TimesRomanBold, StandardFonts.TimesRomanItalic, StandardFonts.TimesRomanBoldItalic],
@@ -378,7 +454,9 @@ export async function mutate(id: OperationId, files: readonly Blob[], options: R
             const { x, y } = map(mark.x * width, mark.y * height + mark.size * baseline[mark.font] + line * mark.size * LINE_HEIGHT)
             try {
               if (!encodable(text)) throw new Error('unencodable')
-              page.drawText(text, { x, y, rotate: degrees(angle), size: mark.size, font: face, color: colorOf(mark.color), opacity: mark.opacity })
+              page.pushOperators(pushGraphicsState(), ...cleanText())
+              page.drawText(text, { x, y, rotate: degrees(angle), size: mark.size, font: face, color: colorOf(mark.color), opacity: mark.opacity, matrix: textMatrix(x, y) })
+              page.pushOperators(popGraphicsState())
             } catch {
               throw new JobError('input', 'The built-in fonts cannot display one or more characters.')
             }

@@ -42,6 +42,9 @@ export const pdfMark = z.discriminatedUnion('kind', [
     kind: z.literal('textbox'), page: position.page, x: unit, y: unit, color, opacity,
     text: z.string().min(1).max(5000), size: z.number().min(4).max(200),
     font: z.enum(['helvetica', 'times', 'courier']).default('helvetica'), bold: z.boolean().default(false), italic: z.boolean().default(false),
+    sourceFont: z.object({ name: z.string().min(1).max(256), composite: z.boolean(), lines: z.array(z.string().regex(/^(?:[a-f\d]{2})*$/i).max(40000)).max(5000) }).strict().optional(),
+    horizontalScale: z.number().min(0.01).max(100).default(1),
+    fontData: z.instanceof(Uint8Array).refine(bytes => bytes.length > 0 && bytes.length <= 40_000_000, 'Fonts must be under 40 MB.').optional(),
   }).strict(),
   z.object({
     kind: z.literal('shape'), page: position.page, shape: z.enum(['rect', 'ellipse']), x: unit, y: unit,

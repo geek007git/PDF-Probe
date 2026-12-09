@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { preview } from 'vite'
 import { chromium } from 'playwright'
 import { PDFDocument, StandardFonts, rgb } from '@cantoo/pdf-lib'
+import { fontEditingPdf, subsetFontPdf } from '../fixtures.mjs'
 
 const base = 'http://127.0.0.1:4193'
 const launch = process.env.PDF_PROBE_CHANNEL ? { channel: process.env.PDF_PROBE_CHANNEL } : {}
@@ -22,9 +23,9 @@ before(async () => {
 })
 after(async () => { if (server) await new Promise(resolve => server.close(resolve)) })
 
-async function phone() {
+async function phone(options = {}) {
   const browser = await chromium.launch(launch)
-  const context = await browser.newContext({ viewport: { width: 393, height: 873 }, deviceScaleFactor: 2.75, isMobile: true, hasTouch: true })
+  const context = await browser.newContext({ viewport: { width: 393, height: 873 }, deviceScaleFactor: 2.75, isMobile: true, hasTouch: true, ...options })
   const page = await context.newPage()
   const errors = []
   page.on('pageerror', error => errors.push(String(error)))
@@ -174,6 +175,12 @@ test('editor draws with one finger, ignores two-finger gestures, edits text and 
     await page.mouse.click(box.x + box.width * 0.12, box.y + box.height * (section - 0.008))
     const field = page.getByLabel('Text', { exact: true })
     assert.equal(await field.inputValue(), 'Section 1')
+    assert.equal(Number(await page.getByLabel('Font size', { exact: true }).inputValue()), 22)
+    await page.getByText('Original font: Times-Roman', { exact: true }).waitFor()
+    assert.match(await field.evaluate(element => getComputedStyle(element).fontFamily), /_editor/)
+    // All of these glyphs exist in the source font; changing their order keeps it.
+    await field.fill('Section 2')
+    await page.getByText('Original font: Times-Roman', { exact: true }).waitFor()
     await field.fill('Section 1 (revised)')
     await page.keyboard.press('Escape')
     assert.equal(await page.locator('.ed-svg rect').count(), 1)
@@ -210,6 +217,158 @@ test('editor draws with one finger, ignores two-finger gestures, edits text and 
     await page.goBack()
     await page.getByRole('heading', { name: 'PDF Editor', exact: true }).waitFor()
     assert.ok(await page.locator('.mobile-nav').isVisible())
+    assert.deepEqual(errors, [])
+  } finally { await browser.close() }
+})
+
+test('embedded font, fractional size and original ink survive typing and saving', async () => {
+  const { browser, page, errors } = await phone()
+  try {
+    await page.goto(base + '/edit-pdf/')
+    await page.locator('input[type=file]').setInputFiles({ name: 'font.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await fontEditingPdf()) })
+    await page.locator('.pdf-canvas').first().waitFor()
+    await page.getByRole('button', { name: 'Edit text', exact: true }).tap()
+    const box = await page.locator('.ed-overlay').first().boundingBox()
+    await page.mouse.click(box.x + box.width * 0.16, box.y + box.height * 0.19)
+    const field = page.getByLabel('Text', { exact: true })
+    assert.equal(await field.inputValue(), 'ABCD abcd 1234')
+    assert.equal(Number(await page.getByLabel('Font size', { exact: true }).inputValue()), 13.25)
+    assert.equal(await field.evaluate(element => getComputedStyle(element).color), 'rgb(51, 102, 153)')
+    await field.fill('Z')
+    await page.getByText('Original font: ProbeSans-BoldItalic', { exact: true }).waitFor()
+    assert.match(await field.evaluate(element => getComputedStyle(element).fontFamily), /_editor/)
+    assert.equal(Number(await page.getByLabel('Font size', { exact: true }).inputValue()), 13.25)
+    await field.fill('🙂')
+    await page.getByText('The original font or some characters are unavailable. A substitute font is shown and will be saved.', { exact: true }).waitFor()
+    await field.fill('ZDCBA dcba 4321')
+    await page.getByText('Original font: ProbeSans-BoldItalic', { exact: true }).waitFor()
+    assert.match(await field.evaluate(element => getComputedStyle(element).fontFamily), /_editor/)
+    await page.keyboard.press('Escape')
+    const text = page.locator('.ed-svg text').first()
+    assert.match(await text.getAttribute('font-family'), /_editor/)
+    assert.equal(await text.getAttribute('font-size'), '13.25')
+    assert.equal(await text.getAttribute('fill'), '#336699')
+    assert.ok(Math.abs(Number(/scale\(([^ ]+)/.exec(await text.getAttribute('transform'))[1]) - 0.8) < 1e-10)
+    await page.getByRole('button', { name: 'Save', exact: true }).tap()
+    const link = page.getByRole('link', { name: /Download PDF/ })
+    await link.waitFor({ timeout: 20_000 })
+    const [download] = await Promise.all([page.waitForEvent('download'), link.tap()])
+    const savedBytes = await (await import('node:fs/promises')).readFile(await download.path())
+    const saved = await PDFDocument.load(savedBytes)
+    assert.match(saved.getPage(0).node.Resources().toString(), /OriginalFont/)
+    // Reopening must expose normal, selectable Unicode through the original encoding.
+    await page.goto(base + '/viewer/')
+    await page.locator('input[type=file]').setInputFiles({ name: 'saved.pdf', mimeType: 'application/pdf', buffer: savedBytes })
+    await page.getByText('ZDCBA dcba 4321', { exact: true }).waitFor()
+    const pixels = async () => {
+      const canvas = page.locator('.pdf-canvas').first()
+      await canvas.screenshot() // Wait for the visible rendered page.
+      return canvas.evaluate(canvas => {
+        const x = Math.floor(canvas.width * 0.08), y = Math.floor(canvas.height * 0.15)
+        return [...canvas.getContext('2d').getImageData(x, y, Math.floor(canvas.width * 0.5), Math.floor(canvas.height * 0.1)).data]
+      })
+    }
+    const actualPixels = await pixels()
+    await page.getByRole('button', { name: 'Close document' }).tap()
+    await page.locator('input[type=file]').setInputFiles({ name: 'expected.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await fontEditingPdf('ZDCBA dcba 4321')) })
+    await page.getByText('ZDCBA dcba 4321', { exact: true }).waitFor()
+    const expectedPixels = await pixels()
+    assert.equal(actualPixels.length, expectedPixels.length)
+    let different = 0
+    for (let i = 0; i < actualPixels.length; i += 4) {
+      if ([0, 1, 2].some(channel => Math.abs(actualPixels[i + channel] - expectedPixels[i + channel]) > 32)) different++
+    }
+    assert.ok(different / (actualPixels.length / 4) < 0.01, `Original-font render differs in ${different} pixels`)
+    assert.deepEqual(errors, [])
+  } finally { await browser.close() }
+})
+
+test('editor finds a full font for subset text, preserves size, and saves new selectable characters', async () => {
+  const { browser, page, errors } = await phone()
+  const external = []
+  page.on('request', request => { if (!request.url().startsWith(base) && /^https?:/.test(request.url())) external.push(request.url()) })
+  try {
+    await page.goto(base + '/edit-pdf/')
+    await page.locator('input[type=file]').setInputFiles({ name: 'subset.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await subsetFontPdf()) })
+    await page.locator('.pdf-canvas').first().waitFor()
+    await page.getByRole('button', { name: 'Edit text', exact: true }).tap()
+    const box = await page.locator('.ed-overlay').first().boundingBox()
+    await page.mouse.click(box.x + box.width * .13, box.y + box.height * .19)
+    const field = page.getByLabel('Text', { exact: true })
+    await field.fill('Zebra Żółć')
+    await page.getByText('Matched font: Roboto', { exact: true }).waitFor()
+    assert.match(await field.evaluate(element => getComputedStyle(element).fontFamily), /library_roboto_400/)
+    assert.equal(Number(await page.getByLabel('Font size', { exact: true }).inputValue()), 13.25)
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: 'Select', exact: true }).tap()
+    await page.mouse.click(box.x + box.width * .13, box.y + box.height * .19)
+    await page.getByRole('button', { name: 'Bold', exact: true }).tap()
+    await page.waitForFunction(() => document.querySelector('.ed-svg text')?.getAttribute('font-family').includes('library_roboto_700'))
+    await page.getByRole('button', { name: 'Save', exact: true }).tap()
+    const link = page.getByRole('link', { name: /Download PDF/ })
+    await link.waitFor({ timeout: 20000 })
+    const [download] = await Promise.all([page.waitForEvent('download'), link.tap()])
+    const saved = await (await import('node:fs/promises')).readFile(await download.path())
+    await page.goto(base + '/viewer/')
+    await page.locator('input[type=file]').setInputFiles({ name: 'saved.pdf', mimeType: 'application/pdf', buffer: saved })
+    await page.getByText('Zebra Żółć', { exact: true }).waitFor()
+    assert.deepEqual(external, [])
+    assert.deepEqual(errors, [])
+  } finally { await browser.close() }
+})
+
+test('font picker searches the full catalogue, selects a real style, and imports font files', async () => {
+  const { browser, page, errors } = await phone()
+  try {
+    await open(page, '/edit-pdf/')
+    await page.getByRole('button', { name: 'Add text', exact: true }).tap()
+    await page.getByRole('button', { name: 'More fonts', exact: true }).tap()
+    const dialog = page.getByRole('dialog', { name: 'Font library' })
+    await dialog.getByLabel('Search font families').fill('Montserrat')
+    await dialog.getByRole('option', { name: /^Montserrat 18 styles/ }).click()
+    const variant = dialog.getByLabel('Font variant')
+    const index = await variant.locator('option').evaluateAll(options => options.find(option => option.textContent === '700 Italic').value)
+    await variant.selectOption(index)
+    await page.screenshot({ path: '.test-output/font-picker.png' })
+    await dialog.getByRole('button', { name: 'Use font', exact: true }).click()
+    await dialog.waitFor({ state: 'hidden' })
+    const box = await page.locator('.ed-overlay').first().boundingBox()
+    await page.mouse.click(box.x + box.width * .2, box.y + box.height * .25)
+    const field = page.getByLabel('Text', { exact: true })
+    await field.fill('New font text')
+    assert.match(await field.evaluate(element => getComputedStyle(element).fontFamily), /library_montserrat_700i/)
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: 'More fonts', exact: true }).tap()
+    await page.locator('.ed-font-picker input[type=file]').setInputFiles('public/fonts/lato-400.ttf')
+    await dialog.waitFor({ state: 'hidden' })
+    assert.match(await page.locator('.ed-svg text').getAttribute('font-family'), /library_/)
+    await page.getByText('Matched font: Lato Regular', { exact: true }).waitFor()
+    assert.deepEqual(errors, [])
+  } finally { await browser.close() }
+})
+
+test('downloaded font files are cached and reused without sending document text', async () => {
+  const { browser, page, errors } = await phone({ serviceWorkers: 'block' })
+  let requests = 0
+  const url = 'https://fonts.gstatic.com/s/test/probe.ttf'
+  const fontBytes = await (await import('node:fs/promises')).readFile('public/fonts/roboto-400.ttf')
+  const catalogue = JSON.parse(await (await import('node:fs/promises')).readFile('public/fonts/catalog.json', 'utf8'))
+  const roboto = catalogue.families.find(font => font.id === 'roboto')
+  for (const variant of roboto.variants) { delete variant.local; variant.url = url }
+  await page.route(base + '/fonts/catalog.json', route => route.fulfill({ json: catalogue }))
+  await page.route(url, route => { requests++; return route.fulfill({ body: fontBytes, headers: { 'access-control-allow-origin': '*' }, contentType: 'font/ttf' }) })
+  try {
+    for (let pass = 0; pass < 2; pass++) {
+      await page.goto(base + '/edit-pdf/')
+      await page.locator('input[type=file]').setInputFiles({ name: 'subset.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await subsetFontPdf()) })
+      await page.locator('.pdf-canvas').first().waitFor()
+      await page.getByRole('button', { name: 'Edit text', exact: true }).tap()
+      const box = await page.locator('.ed-overlay').first().boundingBox()
+      await page.mouse.click(box.x + box.width * .13, box.y + box.height * .19)
+      await page.getByLabel('Text', { exact: true }).fill('Private text Z')
+      await page.getByText('Matched font: Roboto', { exact: true }).waitFor()
+    }
+    assert.equal(requests, 1)
     assert.deepEqual(errors, [])
   } finally { await browser.close() }
 })

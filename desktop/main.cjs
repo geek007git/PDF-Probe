@@ -4,18 +4,18 @@ const { createHash } = require('node:crypto')
 const { spawn } = require('node:child_process')
 const { createWriteStream } = require('node:fs')
 const { stat, readFile, writeFile, mkdir, rm, chmod, rename } = require('node:fs/promises')
-const mime = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png', '.txt': 'text/plain', '.bcmap': 'application/octet-stream', '.pfb': 'application/octet-stream' }
+const mime = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png', '.txt': 'text/plain', '.bcmap': 'application/octet-stream', '.pfb': 'application/octet-stream', '.ttf': 'font/ttf', '.otf': 'font/otf' }
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: {
   standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true,
 } }])
 
 const origin = 'app://pdf-probe'
-const csp = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; worker-src 'self' blob:; connect-src 'self' blob:; img-src 'self' blob: data:; font-src 'self' blob: data:; manifest-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'none'"
+const csp = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; worker-src 'self' blob:; connect-src 'self' blob: https://fonts.gstatic.com; img-src 'self' blob: data:; font-src 'self' blob: data:; manifest-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'none'"
 let window
 
 /* ----- Updates -----
- * The page cannot reach the network (see onBeforeRequest below). Update checks and downloads run here instead,
+ * The page can only download public font files (see onBeforeRequest below). Update checks and downloads run here instead,
  * in their own session, and only for PDF Probe's GitHub releases. */
 const releasesApi = 'https://api.github.com/repos/geek007git/PDF-Probe/releases?per_page=15'
 const downloadPrefix = 'https://github.com/geek007git/PDF-Probe/releases/download/'
@@ -144,7 +144,8 @@ app.whenReady().then(async () => {
   session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
   session.setPermissionCheckHandler(() => false)
   session.webRequest.onBeforeRequest((details, callback) => {
-    callback({ cancel: !details.url.startsWith(origin + '/') && !/^(blob:|data:|devtools:)/.test(details.url) })
+    const fontDownload = details.method === 'GET' && /^https:\/\/fonts\.gstatic\.com\/s\/[\w/.-]+\.ttf$/.test(details.url)
+    callback({ cancel: !fontDownload && !details.url.startsWith(origin + '/') && !/^(blob:|data:|devtools:)/.test(details.url) })
   })
   ipcMain.on('ui-zoom', (event, direction) => {
     const contents = event.sender

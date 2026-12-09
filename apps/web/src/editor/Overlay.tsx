@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
-import { baseline, bounds, cssFont, fontStack, hitTest, inkPath, LINE_HEIGHT, newId, resize, textSize, translate } from './model'
+import { baseline, bounds, cssFont, fieldBaseline, hitTest, inkPath, LINE_HEIGHT, matchingFont, matchingLibraryFont, newId, resize, textSize, textFontFamily, translate } from './model'
 import type { EditorObject, FontName, PageDims, Rect, TextObject } from './model'
+import type { LibraryFont } from './font-library'
 
 export type Tool = 'select' | 'edit-text' | 'text' | 'pen' | 'marker' | 'highlight' | 'whiteout' | 'rect' | 'ellipse' | 'line' | 'arrow' | 'check' | 'cross'
 export type Style = {
   color: string; fill: string | null; strokeWidth: number; opacity: number
-  font: FontName; size: number; bold: boolean; italic: boolean; highlight: string
+  font: FontName; size: number; bold: boolean; italic: boolean; highlight: string; libraryFont?: LibraryFont
 }
 type Handle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'p1' | 'p2'
 type Drag =
@@ -45,8 +46,11 @@ function ObjectView({ object, dims, hidden }: { object: EditorObject; dims: Page
   switch (object.kind) {
     case 'text': {
       const lines = object.text.split('\n')
-      return <text x={object.x * W} y={object.y * H + baseline[object.font] * object.size} fontFamily={fontStack[object.font]} fontSize={object.size}
-        fontWeight={object.bold ? 700 : 400} fontStyle={object.italic ? 'italic' : 'normal'} fill={object.color} xmlSpace="preserve">
+      const source = matchingFont(object) ?? matchingLibraryFont(object)
+      return <text x={object.x * W} y={object.y * H + baseline[object.font] * object.size} fontFamily={textFontFamily(object)} fontSize={object.size}
+        transform={`translate(${object.x * W * (1 - (object.horizontalScale ?? 1))} 0) scale(${object.horizontalScale ?? 1} 1)`}
+        style={{ fontKerning: 'none', fontVariantLigatures: 'none' }}
+        fontWeight={!source && object.bold ? 700 : 400} fontStyle={!source && object.italic ? 'italic' : 'normal'} fill={object.color} xmlSpace="preserve">
         {lines.map((line, index) => <tspan key={index} x={object.x * W} dy={index ? LINE_HEIGHT * object.size : 0}>{line || ' '}</tspan>)}
       </text>
     }
@@ -76,9 +80,6 @@ function ObjectView({ object, dims, hidden }: { object: EditorObject; dims: Page
   }
 }
 
-// First-baseline position of a browser line box at line-height 1.2, for the usual system fonts.
-const naturalBaseline: Record<FontName, number> = { helvetica: 0.9465, times: 0.9375, courier: 0.8665 }
-
 function TextField({ object, scale, onUpdate, onDone }: {
   object: TextObject; scale: number; onUpdate: (object: EditorObject, final: boolean) => void; onDone: () => void
 }) {
@@ -96,9 +97,10 @@ function TextField({ object, scale, onUpdate, onDone }: {
   return <textarea ref={ref} className="ed-text-field" aria-label="Text" value={object.text} spellCheck={false} rows={1}
     style={{
       left: `${object.x * 100}%`, top: `${object.y * 100}%`,
-      width: `${Math.max(size.width + object.size * 1.5, 40 / scale) * scale}px`, height: `${(size.height + object.size * 0.3) * scale}px`,
-      font: cssFont(object, object.size * scale), lineHeight: LINE_HEIGHT, color: object.color,
-      marginTop: `${(baseline[object.font] - naturalBaseline[object.font]) * object.size * scale}px`,
+      width: `${Math.max(size.width / (object.horizontalScale ?? 1) + object.size * 1.5, 40 / scale) * scale}px`, height: `${(size.height + object.size * 0.3) * scale}px`,
+      transform: `scaleX(${object.horizontalScale ?? 1})`, transformOrigin: 'top left',
+      font: cssFont(object, object.size * scale), fontKerning: 'none', fontVariantLigatures: 'none', lineHeight: LINE_HEIGHT, color: object.color,
+      marginTop: `${(baseline[object.font] - fieldBaseline(object)) * object.size * scale}px`,
     }}
     onChange={event => onUpdate({ ...object, text: event.target.value }, false)}
     onKeyDown={event => {
@@ -169,7 +171,7 @@ export default function Overlay(props: OverlayProps) {
     if (tool === 'text') {
       const object: TextObject = {
         id: newId(), kind: 'text', page, x: clamp(point[0], 0, 0.98), y: clamp(point[1] - style.size * 0.6 / dims.height, 0, 0.98),
-        text: '', size: style.size, font: style.font, bold: style.bold, italic: style.italic, color: style.color,
+        text: '', size: style.size, font: style.font, bold: style.bold, italic: style.italic, color: style.color, libraryFont: style.libraryFont,
       }
       props.onCreate(object, 'edit')
       cancel()
