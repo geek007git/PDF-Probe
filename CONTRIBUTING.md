@@ -6,7 +6,7 @@ Use Node.js 22.13 or newer.
 
 ```sh
 npm ci
-npx playwright install chromium
+npx playwright install chromium firefox webkit
 npm test
 npm run build
 npm run test:e2e
